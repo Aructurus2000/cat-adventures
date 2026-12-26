@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ru">
   <meta charset="utf-8" /><title>Cat Adventures</title>
+  <link rel="icon" href="data:," />
   <style>
     body {
       margin: 0;
@@ -67,9 +68,24 @@
       <label><input type="checkbox" id="debug" /> Коллайдеры</label>　60 Гц
     </p>
   </aside>
+  <b
+    id="hint"
+    hidden
+    style="
+      position: fixed;
+      bottom: 90px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #122635;
+      padding: 12px;
+      border-radius: 12px;
+      color: #ffff66;
+    "
+    >E　Прыжок на метку</b
+  >
   <footer>
-    WASD　ходьба　 ·　 Shift　бег　 ·　 Пробел　прыжок　 ·　 F　удар лапой　 ·　
-    Мышь с зажатой кнопкой　обзор
+    WASD　ходьба　 ·　 Shift　бег　 ·　 Пробел　прыжок　 ·　 E　на метку　 ·　
+    F　удар лапой　 ·　 Мышь с зажатой кнопкой　обзор
   </footer>
   <script type="module" src="./main.ts"></script>
 </html>

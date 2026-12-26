@@ -1,3 +1,4 @@
+import { landingPlanner } from "./landing";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
 const ui = (id: string) => document.getElementById(id) as HTMLInputElement;
@@ -68,6 +69,7 @@ async function boot() {
       R.ColliderDesc.cuboid(w / 2, h / 2, d / 2)
         .setTranslation(x, y, z)
         .setRotation(m.quaternion),
+      world.createRigidBody(R.RigidBodyDesc.fixed()),
     );
   }
   block(0, -0.2, 0, 20, 0.4, 20, 0xaabdc6);
@@ -185,7 +187,25 @@ async function boot() {
     paw = 0,
     time = 0,
     acc = 0;
+
+  block(-2, 0.42, 1.8, 1.5, 0.84, 1.5, mint);
+  const planner = landingPlanner(world, col);
+  const ring = new T.Mesh(
+    new T.RingGeometry(0.225, 0.29, 32),
+    new T.MeshBasicMaterial({ color: 0xffff66, side: T.DoubleSide }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.visible = false;
+  scene.add(ring);
+  let route: T.Vector3[] = [],
+    requested = false,
+    scan = 0;
   function reset() {
+    followY = 0;
+    route = [];
+    requested = ring.visible = false;
+    scan = 0;
+
     keys.clear();
     ground = jump = hit = false;
     vy = yaw = paw = time = acc = 0;
@@ -207,6 +227,7 @@ async function boot() {
     keys.add(e.code);
     if (e.code === "KeyR") reset();
     if (e.code === "Space") jump = true;
+    if (e.code === "KeyE") requested = true;
     if (e.code === "KeyF") hit = true;
   };
   onkeyup = (e) => keys.delete(e.code);
@@ -223,6 +244,28 @@ async function boot() {
     for (const p of props) {
       p.prev.copy(p.b.translation());
       p.q.copy(p.b.rotation());
+    }
+
+    if (!route.length && ground && !jump && (requested || scan-- <= 0)) {
+      const path = planner.plan(prev, forward);
+      scan = 4;
+      ring.visible = !!path.length;
+      if (path.length) ring.position.copy(path[path.length - 1]).y -= 0.336;
+      if (requested) route = path;
+    }
+    requested = false;
+    if (!ground || route.length || jump) ring.visible = false;
+    const next = route.shift();
+    if (next) {
+      jump = hit = ground = false;
+      vy = 0;
+      // A moving prop can enter an already validated arc.
+      if (planner.clear(prev, next)) {
+        body.setNextKinematicTranslation(next);
+        world.step();
+        return;
+      }
+      route = [];
     }
     dir
       .set(key("KeyD") - key("KeyA"), 0, key("KeyS") - key("KeyW"))
@@ -283,6 +326,7 @@ async function boot() {
     frames = 0,
     cost = 0,
     steps = 0;
+  let followY = 0;
   function frame(now: number) {
     const seconds = (now - last) / 1000;
     last = now;
@@ -310,7 +354,10 @@ async function boot() {
         .copy(p.q)
         .slerp(new T.Quaternion().copy(p.b.rotation()), f);
     }
-    const target = cat.position.clone().setY(cat.position.y + 0.48);
+    const target = cat.position.clone();
+    followY += (target.y - followY) * (1 - Math.exp(-12 * seconds));
+    target.y = followY + 0.48;
+    ui("hint").hidden = !ring.visible;
     const back = new V(Math.sin(yaw), 0.57, Math.cos(yaw)).normalize();
     const wall = world.castRay(
       new R.Ray(target, back),
@@ -363,7 +410,15 @@ async function boot() {
   }
   if (location.search === "?test")
     Object.assign(window, {
-      lab: { advance, reset, body, props, state: () => ground },
+      lab: {
+        available: () => ring.visible,
+        flying: () => !!route.length,
+        advance,
+        reset,
+        body,
+        props,
+        state: () => ground,
+      },
     });
   requestAnimationFrame(frame);
 }
