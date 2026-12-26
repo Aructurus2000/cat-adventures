@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><title>Cat Adventures</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #bed5df;
+      color: white;
+      font: 14px system-ui;
+    }
+    canvas {
+      width: 100vw;
+      height: 100vh;
+    }
+    aside,
+    footer {
+      position: fixed;
+      background: #122635eb;
+      padding: 14px 18px;
+      border-radius: 14px;
+      left: 20px;
+    }
+    aside {
+      top: 20px;
+    }
+    footer {
+      bottom: 20px;
+    }
+    b {
+      color: #80efcf;
+      letter-spacing: 2px;
+    }
+    button,
+    select {
+      background: #315062;
+      color: white;
+      border: none;
+      padding: 7px;
+      border-radius: 6px;
+    }
+    input {
+      vertical-align: middle;
+    }
+  </style>
+  <aside>
+    <b>CAT ADVENTURES</b>　Полигон
+    <pre id="stats">Загрузка…</pre>
+    <select id="mode">
+      <option>Лёгкий · 720p</option>
+      <option>Свой · 1080p</option>
+    </select>
+    <button id="reset">Сброс R</button>
+    <div id="custom" hidden>
+      Прыжок
+      <input
+        id="jump"
+        type="range"
+        min="3"
+        max="8"
+        value="5"
+        step=".25"
+      /><br />Удар　
+      <input id="hit" type="range" min="1" max="6" value="3" step=".5" />
+    </div>
+    <p style="margin-bottom: 0">
+      <label><input type="checkbox" id="debug" /> Коллайдеры</label>　60 Гц
+    </p>
+  </aside>
+  <footer>
+    WASD　ходьба　 ·　 Shift　бег　 ·　 Пробел　прыжок　 ·　 F　удар лапой　 ·　
+    Мышь с зажатой кнопкой　обзор
+  </footer>
+  <script type="module" src="./main.ts"></script>
+</html>

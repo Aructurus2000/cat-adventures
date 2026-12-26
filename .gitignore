@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.html
+!index.html
+*.zip
+concept.txt
+.DS_Store
+.env*
+*.log
+*.tmp
+*.pem
+*.key
+.npmrc
+secrets*
+coverage/
+test-results/
