@@ -20,3 +20,20 @@ restores gravity. Ledge grabs and moving targets are outside this prototype.
 
 Run `npm test` after building with Google Chrome installed. The workflow checks
 pull requests and deploys the main build to GitHub Pages via Actions.
+
+## Traversal course
+
+Drag over the game to steer the view and aim E. WASD uses the view heading.
+The body can turn separately. Camera damping uses elapsed time and a sphere
+sweep shortens the boom near solid surfaces.
+
+- Right, blue shelf with a gold lip. Aim from the front and press E to hang
+  briefly and pull up. The approach, lift and crossing are swept separately.
+- Left, tree with a mint band. Approach the front of the trunk, press Q,
+  then hold W to reach the branch. S descends and Q releases.
+- Red wall past the mint block. Jump against it and press Q during contact.
+  A second rebound requires a landing.
+
+R resets any state. Traversal tuning lives in traversal.ts. Only the marked
+features support these actions. Paw poses are visual, with one capsule for
+the body. The automated browser checks cover the production build.
