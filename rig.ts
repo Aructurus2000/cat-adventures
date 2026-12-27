@@ -66,18 +66,31 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     );
     part(eye, 0x212535, 0, -0.022, 0.04, 0.063, 0.027);
   }
+  const feelers: T.Bone[] = [];
+  for (const side of [-1, 1])
+    for (let row = -1; row <= 1; row++) {
+      const whisker = joint(
+        head,
+        "whisker" + side + "_" + row,
+        side * 0.071,
+        -0.04 + row * 0.013,
+        -0.135,
+      );
+      part(whisker, cream, 0, 0, 0.17, 0.007, 0.007, 0.078 * side);
+      feelers.push(whisker);
+    }
   const tail: T.Bone[] = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 10; i++) {
     const b = joint(
       tail.at(-1) ?? hips,
       "tail" + i,
       0,
       i ? 0 : 0.045,
-      i ? 0.072 : 0.095,
+      i ? 0.053 : 0.095,
     );
     part(
       b,
-      i === 6 ? cream : i === 5 ? dark : fur,
+      i === 9 ? cream : i === 8 ? dark : fur,
       0,
       0.036,
       0.071,
@@ -156,6 +169,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     low: 0,
     curl: 0,
     stretch: 0,
+    drink: 0,
+    sun: 0,
     wash: 0,
     scratch: 0,
     reach: 0.43,
@@ -210,14 +225,15 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           ? controls.brace
             ? 0.49
             : clamp(pitch - controls.lean, -0.32, 0.32) -
-              0.42 * controls.stretch +
+              0.53 * controls.stretch -
+              controls.drink * 0.24 +
               0.58 * controls.scratch
           : clamp(vy * 0.049, -0.32, 0.36)) -
         root.rotation.x) *
       damp;
     root.rotation.z +=
       (ground
-        ? roll - controls.turn * 0.038 - root.rotation.z
+        ? roll + controls.sun * 0.96 - controls.turn * 0.038 - root.rotation.z
         : -root.rotation.z) * damp;
     const arch = clamp(
       controls.stretch * 0.19 +
@@ -265,7 +281,16 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         k;
     }
     const washWave = Math.sin(clock * 8);
-    head.rotation.x -= controls.wash * (0.32 + 0.14 * washWave);
+    feelers.forEach((w, i) => {
+      const sign = i < 3 ? -1 : 1;
+      w.rotation.y =
+        sign * (0.25 + 0.18 * controls.wash + 0.12 * Math.sin(clock * 3 + i));
+      w.rotation.z = sign * (((i % 3) - 1) * 0.21 + 0.09 * controls.scratch);
+    });
+    head.rotation.x -= controls.drink * (0.68 + 0.12 * washWave);
+    jaw.rotation.x -= controls.drink * 0.36 * (1 + washWave) * damp;
+
+    head.rotation.x -= controls.wash * (0.49 + 0.17 * washWave);
     head.rotation.y += controls.wash * 0.045 * damp;
     jaw.rotation.x -= controls.wash * 0.16 * (1 + washWave) * damp;
     ears[0].rotation.z += controls.wash * 0.28 * damp;
@@ -376,8 +401,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       if (front) {
         z -= 0.2 * controls.stretch;
         if (l.side < 0 && controls.wash) {
-          y += (0.075 + 0.065 * washWave - y) * controls.wash;
-          z += (-0.19 - z) * controls.wash;
+          y += (0.11 + 0.085 * washWave - y) * controls.wash;
+          z += (-0.225 - z) * controls.wash;
         }
         if (controls.scratch) {
           point.set(

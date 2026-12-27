@@ -784,7 +784,7 @@ try {
     });
     const lengths = bones.map((b) => b.position.length());
     const bone = (name) => rig.root.getObjectByName(name);
-    const checks = { count: bones.length === 41, finite: true, lengths: true };
+    const checks = { count: bones.length === 50, finite: true, lengths: true };
     const animate = (ground, climb = false, hang = false, paw = 0) => {
       for (let i = 0; i < 15; i++) {
         rig.pose(1 / 60, 1.4, 2, ground, climb, hang, 4, 0.13, 0, paw, 0, true);

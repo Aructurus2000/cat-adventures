@@ -1,7 +1,7 @@
 # Cat Adventures
 
 A third-person cat game built with TypeScript, Three.js and Rapier.
-A kinematic capsule handles stairs and slopes at 60 Hz. In the training sandbox, seventeen dynamic bodies
+A kinematic capsule handles stairs and slopes at 60 Hz. In the training sandbox, nineteen dynamic bodies
 respond to paw impulses. Rendering interpolates between simulation steps.
 
 Use Node 22.13+, run `npm ci` and `npm run dev`, then open the local URL.
@@ -87,7 +87,7 @@ brown crate. Tap H to shove or hold H and W to lean in and push. Only this
 crate supports the two-paw stance. Ground steering uses a bounded velocity
 change independent of the collision solver.
 
-The 41-bone rig uses lumbar and thoracic flexion, sliding shoulder arcs, articulated toes, ears, jaw, paired eye pivots and a seven-link tail. The Bones toggle reveals the hierarchy. Ground probes and two-link IK place the feet without adding rigid bodies.
+The 50-bone rig uses lumbar and thoracic flexion, sliding shoulder arcs, articulated toes, ears, jaw, paired eye pivots and a ten-link tail. The Bones toggle reveals the hierarchy. Ground probes and two-link IK place the feet without adding rigid bodies.
 
 ## Agility lane
 
@@ -131,3 +131,17 @@ Hold Shift while crawling to accelerate without standing. After 30 active
 seconds without input on broad, level ground, the cat stretches, washes or
 naps. Face the striped post at paw distance to scratch it. Input cancels
 automatic actions. Manual X stays prone. Unfocused time does not count.
+
+## Living sandbox (?lab)
+
+The action button previews the next idle pose on stable ground. Stop on
+the orange patch for a nap. Press E in the puddle to drink. Crawl through
+the blue tunnel with X, jump into the open carton with Space, or swipe
+the cup and parcel off the back shelf. Hard impacts leave a dent or six
+temporary visual fragments. Beyond the stairs, E catches the mouse at
+close range and releases it. Moving away releases it too. R restores props.
+
+Design references only, implemented independently without imported assets or code
+- [Procedural Animals](https://github.com/majidmanzarpour/threejs-procedural-animals/tree/main/src/species/cat) for the ten-link tail, whiskers and grooming
+- [Yuka](https://github.com/Mugen87/yuka) for wander and flee steering
+- [Rapier](https://rapier.rs/docs/user_guides/javascript/advanced_collision_detection_js/) for contact impulses
