@@ -22,7 +22,39 @@ export function instincts(
     mealAt = -1,
     autoCatch = false;
   let target: Subject | undefined, notice: Subject | undefined;
-  let checkAt = 0;
+  let checkAt = 0,
+    steerAt = 0,
+    avoid = 0,
+    stalled = 0,
+    retreatUntil = 0;
+  const lastMouse = lab.mouse.clone(),
+    mouseSpeed = new V(),
+    desired = new V(),
+    probe = new V(),
+    lastPoint = new V(),
+    up = new V(0, 1, 0);
+  const shape = new R.Ball(0.21),
+    rotation = new T.Quaternion();
+  function clear(p: T.Vector3, d: T.Vector3, range: number) {
+    return !world.castShape(
+      p,
+      rotation,
+      d,
+      shape,
+      range,
+      true,
+      undefined,
+      undefined,
+      col,
+      undefined,
+      (c) => c.parent()?.isFixed() ?? false,
+    );
+  }
+  function evade(p: T.Vector3, velocity: T.Vector3) {
+    if (now < alertUntil || now >= retreatUntil || p.y > 0.39) return;
+    desired.subVectors(p, watch).setY(0).normalize();
+    if (clear(p, desired, 0.34)) velocity.copy(desired).multiplyScalar(0.49);
+  }
   const seen = new Map<number, number>(),
     recent = new Map<string, number>();
   const watch = new V(),
@@ -43,12 +75,14 @@ export function instincts(
     autoCatch = false;
     target = undefined;
     mealAt = -1;
-    checkAt = 0;
+    checkAt = steerAt = avoid = stalled = retreatUntil = 0;
     state.hunt = state.sniff = state.paw = state.lick = 0;
     state.reason = state.label = "";
   }
   function reset() {
     stop();
+    lastMouse.copy(lab.mouse);
+    mouseSpeed.setScalar(0);
     seen.clear();
     recent.clear();
     now = next = alertUntil = listenUntil = state.look = state.alarm = 0;
@@ -75,6 +109,11 @@ export function instincts(
     if (lab.station.takeMeal()) mealAt = now;
     if (now >= next) {
       next = now + 0.25;
+      mouseSpeed
+        .subVectors(lab.mouse, lastMouse)
+        .multiplyScalar(4)
+        .clampLength(0, 1.7);
+      lastMouse.copy(lab.mouse);
       let best: Subject | undefined;
       const consider = (s: Subject) => {
         if (s.score > (best?.score ?? 0) && visible(p, s)) best = s;
@@ -102,6 +141,7 @@ export function instincts(
         ) {
           watch.copy(point);
           alertUntil = now + 0.56;
+          if (quiet > 1 && !target) retreatUntil = alertUntil + 0.47;
           listenUntil = now + 1.15;
         }
       }
@@ -136,6 +176,8 @@ export function instincts(
     const options: [number, string][] = [
       [0.62, "потягивается"],
       [0.53, "умывается"],
+      [0.65, "сидит"],
+      [0.61, "поджал лапы"],
       [hot ? 4 : 0.48, "отдыхает"],
     ];
     if (scratch) options.push([2.7, "точит когти"]);
@@ -160,6 +202,7 @@ export function instincts(
     if (name === "интерес" || name === "охота") {
       target = notice;
       origin.copy(p);
+      lastPoint.copy(p);
       if (target?.b) seen.set(target.b.handle, now + 55);
       if (target?.prey) play = 0;
     }
@@ -240,13 +283,53 @@ export function instincts(
       return;
     // Short floor-only approaches. KCC performs the actual sweep and slide.
     if (p.y > 0.4 || Math.abs(p.y - origin.y) > 0.045) return;
-    const step = burst ? 3.3 : prey ? 0.48 : 0.54;
-    velocity.copy(direction).multiplyScalar(step);
+    if (stalled >= 3) {
+      state.reason = "Путь закрыт";
+      return;
+    }
+    desired.copy(target.point);
+    if (prey)
+      desired.addScaledVector(
+        target.b ? probe.copy(target.b.linvel()) : mouseSpeed,
+        Math.min(0.32, distance * 0.18),
+      );
+    desired.sub(p).setY(0).normalize();
+    if (now >= steerAt) {
+      steerAt = now + 0.2;
+      stalled = lastPoint.distanceToSquared(p) < 0.00012 ? stalled + 1 : 0;
+      lastPoint.copy(p);
+      avoid = 0;
+      if (!clear(p, desired, 0.49)) {
+        avoid = 1;
+        if (!clear(p, probe.copy(desired).applyAxisAngle(up, 0.84), 0.48)) {
+          avoid = -1;
+          if (!clear(p, probe.copy(desired).applyAxisAngle(up, -0.84), 0.48)) {
+            stalled = 3;
+            return;
+          }
+        }
+      }
+    }
+    desired.applyAxisAngle(
+      up,
+      avoid * 0.84 + (prey ? 0 : 0.09 * Math.sin(age * 4)),
+    );
+    const step = burst
+      ? 3.3
+      : Math.min(
+          prey ? 0.48 : 0.6,
+          Math.max(0.19, (distance - (prey ? 0.5 : 0.64)) * 3),
+        );
+    velocity.copy(desired).multiplyScalar(step);
   }
   return {
     state,
     choose,
     observe,
+    evade,
+    get retreating() {
+      return now < retreatUntil;
+    },
     move,
     reset,
     stop,

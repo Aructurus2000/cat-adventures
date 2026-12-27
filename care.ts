@@ -21,7 +21,7 @@ export function care(
   world: R.World,
   col: R.Collider,
   spawn: Spawn,
-  props: { mesh: T.Object3D }[],
+  props: { mesh: T.Object3D; b: R.RigidBody }[],
   impact: (b: R.RigidBody) => number,
 ) {
   const sphere = new T.SphereGeometry(1, 12, 8);
@@ -80,17 +80,30 @@ export function care(
     }
   }
   // Only shade the interior disk. The pulse fades to a still surface.
+  const waves = Array.from({ length: 3 }, () => new T.Vector4(0, 0, 2, 0));
+  let index = 0;
+  function wave(x: number, y: number, strength: number) {
+    waves[index].set(x, y, 0, strength);
+    index = (index + 1) % waves.length;
+  }
   const shader = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { age: { value: 2 }, origin: { value: new T.Vector2() } },
+    uniforms: { waves: { value: waves }, origin: { value: new T.Vector2() } },
     vertexShader: `varying vec2 p;varying float glint;
 void main(){p=position.xy;vec4 v=modelViewMatrix*vec4(position,1.);
 glint=pow(1.-abs(dot(normalize(-v.xyz),normalize(normalMatrix*normal))),3.);
 gl_Position=projectionMatrix*v;}`,
-    fragmentShader: `varying vec2 p; varying float glint; uniform float age;uniform vec2 origin;
-void main(){float d=length(p-origin)-age*.64;
-float wave=cos(68.*d)*exp(-90.*d*d)*max(0.,1.-age);
+    fragmentShader: `varying vec2 p; varying float glint; uniform vec4 waves[3];
+void main(){
+vec2 slope=vec2(0.);
+for(int i=0;i<3;i++){
+ vec4 w=waves[i]; vec2 r=p-w.xy; float d=length(r);
+ float phase=d-.54*w.z;
+ slope+=r/max(.006,d)*sin(phase*87.)*exp(-89.*phase*phase-2.8*w.z)*w.w;
+}
+vec3 n=normalize(vec3(slope,1.));
+float wave=dot(n.xy,vec2(.42,.66)) + 1.8*pow(max(0.,dot(n,normalize(vec3(.23,.32,1.)))),52.);
 float light=exp(-640.*pow(abs(length(p+vec2(.015,-.02))-.27),2.))*smoothstep(.04,.24,p.y);
 gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*glint);
 #include <colorspace_fragment>
@@ -309,7 +322,8 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     treat.visible = true;
     dent.visible = false;
     can.mesh.scale.set(0.31, 0.46, 0.31);
-    shader.uniforms.age.value = 2;
+    for (const w of waves) w.w = 0;
+    immersed.clear();
     drops.forEach((m) => (m.visible = false));
     show();
   }
@@ -381,12 +395,15 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     show();
     return true;
   }
-  function pulse(p: T.Vector3, f: T.Vector3) {
-    shader.uniforms.age.value = 0;
+  function pulse(p: T.Vector3, f: T.Vector3, strength = 0.32) {
     shader.uniforms.origin.value
       .set(p.x + 0.45 * f.x - waterX, z - p.z - 0.45 * f.z)
       .clampLength(0, 0.26);
+    const o = shader.uniforms.origin.value;
+    wave(o.x, o.y, strength);
   }
+  const immersed = new Set<number>();
+  let check = 0;
   function tick(
     p: T.Vector3,
     f: T.Vector3,
@@ -402,14 +419,34 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     time += dt;
     full = Math.max(0, full - dt * 0.07);
     hydration = Math.max(0, hydration - dt * 0.1);
-    shader.uniforms.age.value += dt;
+    for (const w of waves) w.z = Math.min(2, w.z + dt);
+    if (++check % 4 === 0 && sips) {
+      for (const { b } of props) {
+        if (!b.isEnabled() || b.isSleeping()) continue;
+        const p = b.translation(),
+          x = p.x - waterX,
+          y = z - p.z;
+        if (x * x + y * y > 0.26 || p.y > 0.48) {
+          immersed.delete(b.handle);
+          continue;
+        }
+        const hit = b.collider(0).projectPoint(water.position, true)?.point;
+        if (!hit) continue;
+        const dx = hit.x - waterX,
+          dy = z - hit.z;
+        if (dx * dx + dy * dy < 0.115 && hit.y <= water.position.y + 0.008) {
+          if (!immersed.has(b.handle)) wave(dx, dy, 0.68);
+          immersed.add(b.handle);
+        } else immersed.delete(b.handle);
+      }
+    }
     splash += dt;
     const contact =
       sips > 0 &&
       p.y < 0.49 &&
       Math.hypot(p.x + 0.38 * f.x - waterX, p.z + 0.38 * f.z - z) < 0.34;
     if (contact && (!wet || (paw > 0.14 && splash > 0.32))) {
-      pulse(p, f);
+      pulse(p, f, paw > 0.14 ? 0.76 : 0.29);
       if (paw > 0.14) splash = 0;
     }
     wet = contact;
@@ -424,7 +461,8 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
           z - shader.uniforms.origin.value.y + 0.27 * splash * Math.sin(i * 2),
         );
     });
-    if (action === "пить" && time >= 0.55 && time - dt < 0.55) pulse(p, f);
+    if (action === "пить" && time > 0.26 && (time - 0.26) % 0.29 < dt)
+      pulse(p, f, 0.28);
     if (
       action &&
       time >=
@@ -485,6 +523,11 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     },
     get busy() {
       return !!action || carrying;
+    },
+    get lap() {
+      return action === "пить"
+        ? 0.5 + 0.5 * Math.cos(((time - 0.26) * Math.PI * 2) / 0.29)
+        : 0;
     },
     get eating() {
       return ["пить", "поесть", "съесть лакомство"].includes(action);

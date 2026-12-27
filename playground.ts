@@ -26,7 +26,7 @@ export function playground(
     m: number,
     c: number,
   ) => R.RigidBody,
-  props: { mesh: T.Object3D }[],
+  props: { mesh: T.Object3D; b: R.RigidBody }[],
 ) {
   const sphere = new T.SphereGeometry(0.5, 12, 8);
   function piece(
