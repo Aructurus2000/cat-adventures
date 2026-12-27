@@ -368,7 +368,6 @@ async function boot() {
   let kind = "jump";
 
   let motor = new Motor(),
-    orbit = 0,
     charge = -1,
     power = 0,
     side = 1,
@@ -376,8 +375,7 @@ async function boot() {
     braceTap = false,
     blocked = 0,
     branch = -1,
-    transfer = false,
-    latch = false;
+    transfer = false;
   let catchPoint: T.Vector3 | undefined;
   const setHeading = (v: T.Vector3) => {
     const d = Math.atan2(-v.x, -v.z) - motor.heading;
@@ -425,9 +423,9 @@ async function boot() {
   }
   function reset() {
     motor = new Motor();
-    orbit = power = brace = blocked = 0;
+    power = brace = blocked = 0;
     charge = branch = -1;
-    transfer = latch = braceTap = false;
+    transfer = braceTap = false;
     catchPoint = undefined;
     side = 1;
     rig.reset();
@@ -514,24 +512,33 @@ async function boot() {
     charge = -1;
     brace = blocked = 0;
   };
-  renderer.domElement.oncontextmenu = (e) => e.preventDefault();
-  renderer.domElement.onpointerdown = (e) => {
-    if (!ui("bones").checked && [0, 2].includes(e.button)) {
+  const canvas = renderer.domElement;
+  canvas.oncontextmenu = (e) => e.preventDefault();
+  canvas.onmousedown = (e) => {
+    if (document.pointerLockElement !== canvas) {
+      if (e.button === 0 && !ui("bones").checked)
+        canvas.requestPointerLock?.()?.catch(() => {});
+      return;
+    }
+    if (e.button === 0 || e.button === 2) {
       const k = e.button ? "KeyG" : "KeyF";
       down(k);
       release(k);
     }
   };
-  renderer.domElement.onpointermove = (e) => {
-    if (e.buttons && ui("bones").checked) {
-      orbit -= e.movementX * 0.006;
-      desiredPitch = T.MathUtils.clamp(
-        desiredPitch + e.movementY * 0.004,
-        0.08,
-        1.12,
-      );
-    }
-  };
+  document.addEventListener("mousemove", (e) => {
+    if (
+      document.pointerLockElement !== canvas &&
+      !(e.buttons === 1 && e.target === canvas)
+    )
+      return;
+    desiredYaw -= e.movementX * 0.004;
+    desiredPitch = T.MathUtils.clamp(
+      desiredPitch + e.movementY * 0.004,
+      0.08,
+      1.12,
+    );
+  });
   const key = (k: string) => Number(keys.has(k));
   function step() {
     air = ground ? 0 : air + dt;
@@ -555,40 +562,11 @@ async function boot() {
         ? branches.findIndex((b) => b.distanceTo(prev) < 0.6)
         : -1;
     }
-    if (!axis && !drive) latch = false;
-    if (branch >= 0 && !route.length && !jump && charge < 0 && !latch) {
-      const next = axis
-        ? branch === 0
-          ? axis < 0
-            ? 1
-            : 2
-          : (branch === 1 && axis > 0) || (branch === 2 && axis < 0)
-            ? 0
-            : -1
-        : drive > 0
-          ? branch === 0
-            ? 3
-            : branch === 3
-              ? 4
-              : -1
-          : drive < 0
-            ? branch === 4
-              ? 3
-              : branch === 3
-                ? 0
-                : -1
-            : -1;
-      if (next >= 0) {
-        route = traverse(world, prev, branches[next], planner.clear);
-        if (route.length) {
-          transfer = true;
-          grabbing = false;
-          latch = true;
-          setHeading(branches[next].clone().sub(prev));
-          motor.velocity.setScalar(0);
-        }
-      }
-    }
+    gaze.set(-Math.sin(desiredYaw), 0, -Math.cos(desiredYaw));
+    const intent = new V(axis, 0, -drive)
+      .normalize()
+      .applyAxisAngle(new V(0, 1, 0), desiredYaw);
+    const aim = intent.lengthSq() ? intent : gaze;
     if (
       used &&
       catchPoint &&
@@ -608,8 +586,9 @@ async function boot() {
         kick.setScalar(0);
       }
     }
-    if (!used && !climbing && !route.length && branch < 0 && !wallNormal) {
+    if (!used && !climbing && !route.length) {
       const ice = Math.abs(prev.x + 7.5) < 1 && Math.abs(prev.z - 4) < 4.5;
+      motor.heading = desiredYaw;
       motor.update(
         dt,
         -axis,
@@ -619,8 +598,7 @@ async function boot() {
         ground,
       );
     }
-    desiredYaw = motor.heading;
-    gaze.set(-Math.sin(desiredYaw), 0, -Math.cos(desiredYaw));
+
     const near =
       Math.abs(prev.x + 5) < 0.23 &&
       prev.z > 2.67 &&
@@ -703,7 +681,7 @@ async function boot() {
         climbing = false;
         grabbing = false;
         releaseLock = true;
-        latch = true;
+
         for (let i = 1; i <= 36; i++)
           route.push(prev.clone().lerp(new V(-5, 2.9, 1.18), i / 36));
       } else if (dy < 0 && next.y <= 0.36) climbing = false;
@@ -714,8 +692,38 @@ async function boot() {
         return;
       } else climbing = false;
     }
+    // Catch a nearby lip only when moving into its face in flight.
+    if (
+      !ground &&
+      !used &&
+      !route.length &&
+      !jump &&
+      intent.lengthSq() &&
+      vy < 1 &&
+      motor.velocity.dot(intent) > 1
+    ) {
+      const face = world.castRayAndGetNormal(
+        new R.Ray(prev, intent),
+        0.43,
+        true,
+        undefined,
+        undefined,
+        col,
+      );
+      if (
+        face?.collider.parent()?.isFixed() &&
+        new V().copy(face.normal).dot(intent) < -0.75
+      ) {
+        const path = planner.plan(prev, intent, true);
+        if (path.length) {
+          route = path;
+          grabbing = true;
+          forward.copy(intent);
+        }
+      }
+    }
     if (!route.length && ground && !jump && (requested || scan-- <= 0)) {
-      let path = planner.plan(prev, gaze);
+      let path = planner.plan(prev, aim);
       kind = "jump";
       if (
         !path.length &&
@@ -732,7 +740,7 @@ async function boot() {
       if (requested && path.length) {
         route = path;
         grabbing = kind === "ledge";
-        forward.copy(gaze);
+        forward.copy(aim);
       }
     }
     requested = false;
@@ -757,8 +765,9 @@ async function boot() {
     }
 
     dir.copy(motor.velocity);
-    if (branch >= 0) dir.setScalar(0);
-    if (!used && !transfer) forward.copy(gaze);
+
+    if (!used && !transfer && (axis || drive || hit || braceTap || key("KeyH")))
+      forward.copy(hit || braceTap || key("KeyH") ? gaze : aim);
     if (used) {
       dir.copy(kick);
       kick.multiplyScalar(0.975);
@@ -954,6 +963,25 @@ async function boot() {
     rig.brace = brace;
     rig.lean = motor.lean;
     rig.turn = motor.turn;
+    const facing = new V(
+      -Math.sin(cat.rotation.y),
+      0,
+      -Math.cos(cat.rotation.y),
+    );
+    const forehead = world.castShape(
+      cat.position.clone().add(new V(0, 0.49, 0)),
+      new T.Quaternion(),
+      facing,
+      new R.Ball(0.15),
+      0.36,
+      true,
+      undefined,
+      undefined,
+      col,
+      undefined,
+      (c) => !!c.parent()?.isFixed(),
+    );
+    rig.tuck = forehead ? Math.max(0, 0.36 - forehead.toi) : 0;
     rig.pose(
       seconds,
       time +
@@ -983,13 +1011,7 @@ async function boot() {
         .slerp(new T.Quaternion().copy(p.b.rotation()), f);
     }
 
-    if (!ui("bones").checked) {
-      orbit = 0;
-      desiredPitch = 0.5;
-    }
-    yaw +=
-      (motor.heading + rig.gazeYaw + orbit - yaw) *
-      (1 - Math.exp(-16 * seconds));
+    yaw += (desiredYaw - yaw) * (1 - Math.exp(-20 * seconds));
     pitch += (desiredPitch - pitch) * blend;
     const anchor = cat.position.clone().add(new V(0, 0.54, 0));
     const look = new V(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -1036,7 +1058,7 @@ async function boot() {
               : "E　на метку"
             : "";
     if (branch >= 0 && !route.length)
-      hint.textContent = "A / D — соседняя ветка · W / S — дальше или обратно";
+      hint.textContent = "WASD — идти · E + направление — на ветку";
     if (climbing || wallNormal)
       hint.textContent = "A / D + Пробел — в сторону · Пробел — назад";
     if (brace) hint.textContent = "H + W — толкать";
@@ -1083,6 +1105,7 @@ async function boot() {
       lab: {
         rig,
         control: () => ({
+          paw,
           charge,
           branch,
           brace,

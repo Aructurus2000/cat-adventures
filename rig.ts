@@ -148,6 +148,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         0;
   }
   const controls = {
+    tuck: 0,
     gazeYaw: 0,
     charge: 0,
     side: 1,
@@ -210,6 +211,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     chest.rotation.y = 0.065 * move * Math.sin(phase);
     hips.rotation.y = -chest.rotation.y;
     neck.rotation.x = -root.rotation.x * 0.53;
+    // Fold the neck away from nearby geometry while the capsule slides.
+    neck.rotation.x += Math.min(1.48, controls.tuck * 7);
     head.rotation.y +=
       (controls.turn * 0.05 - chest.rotation.y - head.rotation.y) * damp;
     eyes.forEach((eye, i) => {
@@ -221,7 +224,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     });
     controls.gazeYaw = head.rotation.y + eyes[0].rotation.y + chest.rotation.y;
     jaw.rotation.x += ((speed > 3 || grip ? -0.24 : 0) - jaw.rotation.x) * damp;
-    head.rotation.x = 0.03 * Math.sin(clock * 2);
+    head.rotation.x =
+      0.03 * Math.sin(clock * 2) - Math.min(1.48, controls.tuck * 7);
     for (let i = 0; i < tail.length; i++) {
       const t = tail[i],
         k = 1 - Math.exp(-dt * (18 - i * 1.5));
