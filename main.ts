@@ -1,3 +1,4 @@
+import { createRig } from "./rig";
 import { ledge, tuning } from "./traversal";
 import { landingPlanner } from "./landing";
 import * as T from "three";
@@ -100,33 +101,14 @@ async function boot() {
   block(-5, 0.6, -6, 1, 1.2, 1);
   const cat = new T.Group();
   scene.add(cat);
-  const fur = 0xe87930,
-    ink = 0x342a30;
-  shape(cat, fur, 0, 0.34, 0, 0.39, 0.32, 0.68, ball);
-  shape(cat, fur, 0, 0.51, -0.29, 0.39, 0.33, 0.32);
-  const legs: T.Mesh[] = [];
-  for (const x of [-0.115, 0.115]) {
-    shape(
-      cat,
-      fur,
-      x,
-      0.72,
-      -0.29,
-      0.145,
-      0.19,
-      0.135,
-      new T.ConeGeometry(0.5, 1, 4),
-    );
-    shape(cat, ink, x, 0.54, -0.455, 0.04, 0.075, 0.02);
-    for (const z of [-0.2, 0.2])
-      legs.push(shape(cat, 0xffedcc, x, 0.135, z, 0.105, 0.26, 0.12));
-  }
-  const tail = shape(cat, fur, 0, 0.49, 0.43, 0.07, 0.5, 0.08);
-  tail.rotation.x = 0.65;
   const body = world.createRigidBody(
     R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 0.36, 5),
   );
   const col = world.createCollider(R.ColliderDesc.capsule(0.04, 0.3), body);
+  const rig = createRig(cat, world, col);
+  let air = 0,
+    animationCost = 0,
+    speed = 0;
   const ctrl = world.createCharacterController(0.012);
   ctrl.enableAutostep(0.21, 0.14, false);
   ctrl.enableSnapToGround(0.19);
@@ -186,6 +168,49 @@ async function boot() {
       };
     });
 
+  // A rigid pendulum with a single ball joint and a visual stem.
+  const rest = new V(2.4, 0.44, 5.6);
+  const pin = world.createRigidBody(
+    R.RigidBodyDesc.fixed().setTranslation(2.4, 1.64, 5.6),
+  );
+  const toy = world.createRigidBody(
+    R.RigidBodyDesc.dynamic()
+      .setTranslation(rest.x, rest.y, rest.z)
+      .setAngularDamping(0.6)
+      .setLinearDamping(0.65)
+      .setCcdEnabled(true),
+  );
+  world.createCollider(
+    R.ColliderDesc.ball(0.15).setMass(0.28).setRestitution(0.42),
+    toy,
+  );
+  world.createImpulseJoint(
+    R.JointData.spherical(new V(), new V(0, 1.2, 0)),
+    pin,
+    toy,
+    true,
+  );
+  const bob = shape(
+    scene,
+    0xee4168,
+    rest.x,
+    rest.y,
+    rest.z,
+    0.3,
+    0.3,
+    0.3,
+    ball,
+  );
+  shape(bob, slate, 0, 2, 0, 0.052, 4, 0.052);
+  block(3.24, 0.85, 5.6, 0.09, 1.7, 0.09);
+  block(2.8, 1.7, 5.6, 0.97, 0.08, 0.09);
+  props.push({
+    b: toy,
+    start: rest,
+    prev: rest.clone(),
+    q: new T.Quaternion(),
+    mesh: bob,
+  });
   const pivot = world.createRigidBody(
     R.RigidBodyDesc.fixed().setTranslation(6.5, 0.54, 0),
   );
@@ -310,6 +335,9 @@ async function boot() {
         : "падение";
   }
   function reset() {
+    rig.reset();
+    air = speed = 0;
+    rig.root.rotation.set(0, 0, 0);
     approach = slope = 0;
     releaseLock = false;
     dir.setScalar(0);
@@ -370,6 +398,7 @@ async function boot() {
   };
   const key = (k: string) => Number(keys.has(k));
   function step() {
+    air = ground ? 0 : air + dt;
     prev.copy(body.translation());
     for (const p of props) {
       p.prev.copy(p.b.translation());
@@ -421,6 +450,7 @@ async function boot() {
           kick.set(0, 0, tuning.kick);
           vy = 5.5;
           used = true;
+          air = 0;
           forward.set(0, 0, 1);
           jump = false;
         }
@@ -428,6 +458,7 @@ async function boot() {
         kick.copy(wallNormal).multiplyScalar(tuning.kick);
         vy = 5.5;
         used = true;
+        air = 0;
         forward.copy(wallNormal);
         jump = false;
       } else if (!climbing && approach === 6 && !jump) {
@@ -518,7 +549,7 @@ async function boot() {
       .set(key("KeyD") - key("KeyA"), 0, key("KeyS") - key("KeyW"))
       .normalize()
       .applyAxisAngle(up, desiredYaw);
-    if (dir.lengthSq()) forward.copy(dir);
+    if (dir.lengthSq() && !used) forward.copy(dir);
     dir.multiplyScalar(
       keys.has("ShiftLeft") || keys.has("ShiftRight") ? 5 : 2.5,
     );
@@ -528,10 +559,10 @@ async function boot() {
     }
     if (jump && ground) vy = custom() ? +ui("jump").value : 5;
     vy -= 14 * dt;
+    const oldPaw = paw;
     paw = Math.max(0, paw - dt);
-    if (hit && !paw) {
-      paw = 0.22;
-
+    if (hit && !paw) paw = 0.22;
+    if (oldPaw > 0.16 && paw <= 0.16) {
       // Stop at the first surface within the paw's swept reach.
       const swipe = world.castShape(
         prev.clone().setY(prev.y + 0.09),
@@ -613,7 +644,8 @@ async function boot() {
     if ((ground && vy < 0) || (vy > 0 && move.y < vy * dt - 0.001)) vy = 0;
     body.setNextKinematicTranslation(prev.clone().add(move));
     world.step();
-    time += dt * dir.length() * 5;
+    speed = Math.hypot(move.x, move.z) / dt;
+    if (ground) time += dt * speed * (speed > 3 ? 10 : 13);
   }
   const lines = new T.LineSegments(
     new T.BufferGeometry(),
@@ -649,32 +681,29 @@ async function boot() {
     const blend = 1 - Math.exp(-14 * seconds);
     const turn = Math.atan2(-forward.x, -forward.z) - cat.rotation.y;
     cat.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
-    const grip = climbing || mode() === "хват" || mode() === "подъём";
-    cat.rotation.order = "YXZ";
-    cat.rotation.x +=
-      ((grip ? 0.78 : ground ? slope : used ? 0.33 : vy * 0.032) -
-        cat.rotation.x) *
-      blend;
-    cat.scale.y = 1 - land * 0.8;
-    legs.forEach((l, i) => {
-      const front = i % 2 === 0;
-      const stride = Math.sin(time) * (i % 3 ? 1 : -1);
-      l.rotation.x = grip
-        ? (front ? 1.6 : 0.4) + (climbing ? stride * 0.42 : 0)
-        : i === 2 && paw
-          ? 1.4
-          : ground
-            ? stride * 0.48
-            : front
-              ? 0.65
-              : -0.55;
-      l.position.y =
-        grip && front
-          ? 0.31
-          : 0.135 +
-            (ground && dir.lengthSq() ? 0.044 * Math.max(0, stride) : 0);
-    });
-    tail.rotation.z = 0.24 * Math.sin(now * 0.004);
+    const animStart = performance.now();
+    rig.pose(
+      seconds,
+      time +
+        f *
+          dt *
+          (climbing
+            ? tuning.climb * 6
+            : ground
+              ? speed * (speed > 3 ? 10 : 13)
+              : 0),
+      speed,
+      ground,
+      climbing,
+      mode() === "хват" || mode() === "подъём",
+      route.length ? (body.translation().y - prev.y) / dt : vy,
+      air,
+      land,
+      paw,
+      slope,
+      ui("bones").checked,
+    );
+    animationCost += performance.now() - animStart;
     for (const p of props) {
       p.mesh.position.copy(p.prev).lerp(p.b.translation(), f);
       p.mesh.quaternion
@@ -686,11 +715,15 @@ async function boot() {
     pitch += (desiredPitch - pitch) * blend;
     const anchor = cat.position.clone().add(new V(0, 0.54, 0));
     const look = new V(-Math.sin(yaw), 0, -Math.cos(yaw));
-    const target = anchor.clone().addScaledVector(look, 0.48);
+    const target = anchor
+      .clone()
+      .addScaledVector(look, ui("bones").checked ? 0.04 : 0.48);
     if (focus.distanceTo(anchor) > 2) focus.copy(anchor);
     focus.lerp(target, blend);
     const back = look.multiplyScalar(-Math.cos(pitch)).setY(Math.sin(pitch));
-    const desired = focus.clone().addScaledVector(back, 4.4);
+    const desired = focus
+      .clone()
+      .addScaledVector(back, ui("bones").checked ? 1.72 : 4.4);
     const ray = desired.sub(anchor);
     const obstacle = world.castShape(
       anchor,
@@ -745,7 +778,9 @@ async function boot() {
         (cost / Math.max(steps, 1)).toFixed(2) +
         " ms/step   " +
         renderer.info.render.calls +
-        " calls\nТела " +
+        " calls\n" +
+        (animationCost / frames).toFixed(2) +
+        " ms/pose\nТела " +
         props.filter((p) => !p.b.isSleeping()).length +
         "/" +
         props.length +
@@ -756,13 +791,14 @@ async function boot() {
           .toArray()
           .map((n) => n.toFixed(1))
           .join(" ");
-      frames = elapsed = cost = steps = 0;
+      animationCost = frames = elapsed = cost = steps = 0;
     }
     requestAnimationFrame(frame);
   }
   if (location.search === "?test")
     Object.assign(window, {
       lab: {
+        rig,
         mode,
         view: () => ({ yaw, boom, pitch }),
         contact: () => !!wallNormal,
