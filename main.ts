@@ -1,3 +1,4 @@
+import { instincts } from "./instincts";
 import { playground } from "./playground";
 import { furnish } from "./room";
 import { Motor, traverse, clamp } from "./movement";
@@ -482,13 +483,16 @@ async function boot() {
     prev.copy(center);
     return true;
   }
+  const mind = lab ? instincts(world, col, lab, props) : null;
   const habits = ["потягивается", "умывается", "отдыхает", "точит когти"];
   let quiet = 0,
     habit = "",
     age = 0,
     paused = document.hidden,
-    choice = 0;
+    roomChoice = 0,
+    choice = -1;
   function interrupt() {
+    mind?.stop();
     lab?.cancel();
     if (habit === habits[2] && posture(false)) resting = false;
     quiet = age = 0;
@@ -496,8 +500,10 @@ async function boot() {
   }
   function safeFloor() {
     const p = body.translation();
-    for (const dx of [-0.34, 0.34])
-      for (const dz of [-0.34, 0.34]) {
+    // Probe inside the paw footprint when leaning toward a nearby object.
+    const offset = mind?.approaching && p.y < 0.4 ? 0.21 : 0.34;
+    for (const dx of [-offset, offset])
+      for (const dz of [-offset, offset]) {
         const hit = world.castRayAndGetNormal(
           new R.Ray(new V(p.x + dx, p.y, p.z + dz), new V(0, -1, 0)),
           0.4,
@@ -549,7 +555,7 @@ async function boot() {
       document.hidden ||
       keys.size ||
       !ground ||
-      speed > 0.035 ||
+      (speed > 0.035 && !mind?.approaching) ||
       branch >= 0 ||
       route.length ||
       spin ||
@@ -567,14 +573,33 @@ async function boot() {
     if (!habit) {
       quiet += seconds;
       const hot = lab?.warm(body.translation());
-      if (quiet + 1e-8 < (hot ? 2.7 : 30)) return;
+      const fed = mind?.meal;
+      if (!fed && quiet + 1e-8 < (hot ? 2.7 : 30)) return;
       if (!safeFloor()) {
         quiet = 0;
         return;
       }
       const scratch = reachable();
       const options = scratch ? [3, 1, 0, 2] : [0, 1, 2];
-      habit = hot ? habits[2] : habits[options[choice++ % options.length]];
+      if (fed && mind) {
+        mind.afterMeal();
+        habit = habits[1];
+      } else if (choice >= 0) {
+        habit = habits[options[choice % options.length]];
+        choice = -1;
+      } else if (mind) {
+        habit = mind.choose(
+          new V().copy(body.translation()),
+          forward,
+          scratch,
+          !!hot,
+        );
+        if (!habit) {
+          quiet = 0;
+          return;
+        }
+      } else habit = habits[options[roomChoice++ % options.length]];
+
       if (habit === habits[2]) {
         posture(true);
         resting = true;
@@ -583,9 +608,32 @@ async function boot() {
     } else {
       age += seconds;
       if (!safeFloor() || (habit === habits[3] && !reachable())) interrupt();
-      else if (age >= 4 && habit !== habits[2]) {
+      else if (mind && habit === habits[2] && age > 14) {
+        if (posture(false)) {
+          resting = false;
+          habit = habits[0];
+          age = 0;
+          mind.state.reason = "Потягивается после сна";
+        }
+      } else if (
+        mind &&
+        habit === habits[1] &&
+        age >= 4 &&
+        mind.state.reason === "Умывается после еды"
+      ) {
+        age = 0;
+        if (reachable()) {
+          habit = habits[3];
+          mind.state.reason = "Точит когти после еды";
+        } else {
+          habit = habits[2];
+          posture(true);
+          resting = true;
+          mind.state.reason = "Отдых после еды";
+        }
+      } else if (age >= (mind?.approaching ? 3.05 : 4) && habit !== habits[2]) {
         interrupt();
-        quiet = 23;
+        quiet = mind ? 0 : 23;
       }
     }
   }
@@ -623,7 +671,10 @@ async function boot() {
     lab?.reset();
     rig.rub = rig.knead = rig.bite = rig.sun = rig.drink = 0;
     habit = "";
-    quiet = age = choice = 0;
+    mind?.reset();
+    quiet = age = roomChoice = 0;
+    choice = -1;
+    rig.look = rig.alarm = rig.stalk = rig.sniff = rig.tap = rig.lick = 0;
     heldOnly = false;
     sideRoll = 0;
     low = resting = rolling = flipped = false;
@@ -677,6 +728,7 @@ async function boot() {
   ui("extras").hidden = !lab;
   ui("show").onclick = () => {
     interrupt();
+    if (lab?.station.busy) return;
     quiet = 30;
     idle(0);
   };
@@ -1130,6 +1182,15 @@ async function boot() {
     }
 
     dir.copy(motor.velocity);
+    if (
+      mind?.approaching &&
+      ground &&
+      !keys.size &&
+      !document.hidden &&
+      !paused &&
+      !mind.startled
+    )
+      mind.move(prev, forward, dir, age);
 
     if (rolling)
       dir
@@ -1381,6 +1442,8 @@ async function boot() {
           ground && !route.length && !rolling && !low && !climbing,
           paw,
         );
+        if (mind && !document.hidden && !paused)
+          mind.observe(prev, forward, dt, quiet);
         if (!lab?.station.busy) idle(dt);
       }
       acc -= dt;
@@ -1408,6 +1471,18 @@ async function boot() {
     const turn = Math.atan2(-forward.x, -forward.z) - cat.rotation.y;
     cat.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
     const animStart = performance.now();
+    if (mind) {
+      const m = mind.state;
+      rig.look +=
+        ((resting || habit === habits[1] ? 0 : m.look) - rig.look) * blend;
+      rig.alarm += (m.alarm - rig.alarm) * blend;
+      rig.stalk += (m.hunt - rig.stalk) * blend;
+      rig.sniff += (m.sniff - rig.sniff) * blend;
+      rig.tap += (m.paw - rig.tap) * blend;
+      rig.lick +=
+        ((m.reason === "Умывается после еды" && age < 1 ? 1 : 0) - rig.lick) *
+        blend;
+    }
     rig.sun +=
       ((habit === habits[2] && lab?.warm(prev) ? 1 : 0) - rig.sun) * blend;
     rig.drink += ((lab?.station.eating ? 1 : 0) - rig.drink) * blend;
@@ -1579,7 +1654,9 @@ async function boot() {
     if (habit) hint.textContent = "";
     if (lab)
       ui("clock").textContent =
+        mind?.state.reason ||
         habit ||
+        mind?.state.label ||
         "До действия · " +
           Math.max(0, Math.ceil((lab.warm(prev) ? 2.7 : 30) - quiet)) +
           " с";

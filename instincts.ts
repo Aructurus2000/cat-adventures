@@ -1,0 +1,268 @@
+import * as T from "three";
+import R from "@dimforge/rapier3d-compat";
+import type { playground } from "./playground";
+const V = T.Vector3;
+type Subject = {
+  b?: R.RigidBody;
+  point: T.Vector3;
+  prey: boolean;
+  score: number;
+};
+export function instincts(
+  world: R.World,
+  col: R.Collider,
+  lab: ReturnType<typeof playground>,
+  props: { b: R.RigidBody }[],
+) {
+  let now = 0,
+    next = 0,
+    play = 0.72,
+    alertUntil = 0,
+    listenUntil = 0,
+    mealAt = -1,
+    autoCatch = false;
+  let target: Subject | undefined, notice: Subject | undefined;
+  let checkAt = 0;
+  const seen = new Map<number, number>(),
+    recent = new Map<string, number>();
+  const watch = new V(),
+    origin = new V(),
+    v = new V();
+  const state = {
+    label: "",
+    look: 0,
+    alarm: 0,
+    hunt: 0,
+    sniff: 0,
+    paw: 0,
+    lick: 0,
+    reason: "",
+  };
+  function stop() {
+    if (autoCatch) lab.freeMouse();
+    autoCatch = false;
+    target = undefined;
+    mealAt = -1;
+    checkAt = 0;
+    state.hunt = state.sniff = state.paw = state.lick = 0;
+    state.reason = state.label = "";
+  }
+  function reset() {
+    stop();
+    seen.clear();
+    recent.clear();
+    now = next = alertUntil = listenUntil = state.look = state.alarm = 0;
+    notice = undefined;
+    play = 0.72;
+  }
+  function visible(p: T.Vector3, s: Subject) {
+    const d = v.subVectors(s.point, p).length();
+    if (d < 0.01) return false;
+    const hit = world.castRay(
+      new R.Ray(p, v.normalize()),
+      d,
+      true,
+      undefined,
+      undefined,
+      col,
+    );
+    return !hit || hit.collider.parent()?.handle === s.b?.handle;
+  }
+  // Rank nearby signals four times per second, keeping the selected target stable.
+  function observe(p: T.Vector3, f: T.Vector3, dt: number, quiet: number) {
+    now += dt;
+    play = Math.min(1, play + dt * 0.009);
+    if (lab.station.takeMeal()) mealAt = now;
+    if (now >= next) {
+      next = now + 0.25;
+      let best: Subject | undefined;
+      const consider = (s: Subject) => {
+        if (s.score > (best?.score ?? 0) && visible(p, s)) best = s;
+      };
+      if (!lab.mouseHeld() && p.distanceTo(lab.mouse) < 2.25)
+        consider({ point: lab.mouse, prey: true, score: 1.25 + play });
+      for (const { b } of props) {
+        if (!b.isEnabled()) continue;
+        const point = new V().copy(b.translation()),
+          dist = p.distanceTo(point);
+        if (dist > 2.05 || point.y > 0.88) continue;
+        const speed = new V().copy(b.linvel()).length(),
+          ball = b === lab.station.ball;
+        const score =
+          (ball ? 0.85 + play : 0.94) +
+          Math.min(1, speed) * 0.6 -
+          dist * 0.17 -
+          ((seen.get(b.handle) ?? 0) > now ? 0.95 : 0);
+        consider({ point, b, score, prey: ball });
+        if (
+          now > 0.8 &&
+          now > alertUntil + 2 &&
+          !b.isSleeping() &&
+          lab.impact(b) > 1.55
+        ) {
+          watch.copy(point);
+          alertUntil = now + 0.56;
+          listenUntil = now + 1.15;
+        }
+      }
+      notice = best;
+      if (
+        best &&
+        now > listenUntil &&
+        (best.prey ||
+          quiet > 1 ||
+          (best.b && new V().copy(best.b.linvel()).length() > 0.24)) &&
+        now > listenUntil + 3
+      ) {
+        watch.copy(best.point);
+        listenUntil = now + 1.2;
+      }
+    }
+    state.alarm = now < alertUntil ? 1 : 0;
+    const aim = target?.point ?? (now < listenUntil ? watch : undefined);
+    if (aim) {
+      v.subVectors(aim, p).setY(0).normalize();
+      state.look = T.MathUtils.clamp(
+        Math.atan2(f.z * v.x - f.x * v.z, f.dot(v)),
+        -0.65,
+        0.65,
+      );
+    } else state.look = 0;
+    if (!target)
+      state.label =
+        now < alertUntil ? "Вздрогнул" : now < listenUntil ? "Прислушался" : "";
+  }
+  function choose(p: T.Vector3, f: T.Vector3, scratch: boolean, hot: boolean) {
+    const options: [number, string][] = [
+      [0.62, "потягивается"],
+      [0.53, "умывается"],
+      [hot ? 4 : 0.48, "отдыхает"],
+    ];
+    if (scratch) options.push([2.7, "точит когти"]);
+    const need = lab.station.need(p, f);
+    if (need) options.push([2.9, need]);
+    if (
+      p.y < 0.4 &&
+      notice &&
+      notice.score > 0.25 &&
+      p.distanceTo(notice.point) < 2.05 &&
+      visible(p, notice)
+    )
+      options.push([notice.score, notice.prey ? "охота" : "интерес"]);
+    const score = ([weight, name]: [number, string]) =>
+      weight - Math.max(0, 1 - (now - (recent.get(name) ?? -100)) / 60) * 2.4;
+    const name = options.sort((a, b) => score(b) - score(a))[0][1];
+    recent.set(name, now);
+    if (name === "пить" || name === "поесть") {
+      lab.station.interact(p, f);
+      return "";
+    }
+    if (name === "интерес" || name === "охота") {
+      target = notice;
+      origin.copy(p);
+      if (target?.b) seen.set(target.b.handle, now + 55);
+      if (target?.prey) play = 0;
+    }
+    if (hot && name === "отдыхает") state.reason = "Отдых в тепле";
+
+    return name;
+  }
+  function move(p: T.Vector3, f: T.Vector3, velocity: T.Vector3, age: number) {
+    if (!target) return;
+    if (state.reason === "Потерял след") return;
+    if (target.b && !target.b.isEnabled()) {
+      state.reason = "Потерял след";
+      return;
+    }
+    if (target.b) target.point.copy(target.b.translation());
+    const distance = v.subVectors(target.point, p).setY(0).length();
+    if (
+      distance > 2.4 ||
+      distance < 0.01 ||
+      (now >= checkAt && !visible(p, target))
+    ) {
+      state.reason = "Потерял след";
+      state.hunt = 0;
+      return;
+    }
+    if (now >= checkAt) checkAt = now + 0.2;
+    const direction = v.subVectors(target.point, p).setY(0).normalize();
+    f.copy(direction);
+    const prey = target.prey,
+      burst = prey && age >= 1.95 && age < 2.25;
+    state.hunt = prey && age < 1.95 ? 1 : 0;
+    state.reason = prey
+      ? age < 0.48
+        ? target.b
+          ? "Интерес к мячу"
+          : "Следит за мышью"
+        : age < 1.55
+          ? "Крадётся"
+          : age < 1.95
+            ? "Замер"
+            : age < 2.25
+              ? "Бросок"
+              : "Наблюдает"
+      : age < 0.55
+        ? "Заметил предмет"
+        : distance > 0.78
+          ? "Подходит"
+          : "Принюхивается";
+    if (!prey && distance < 0.79 && age > 1.1) {
+      state.sniff = 1;
+      state.paw = Math.max(0, 1 - Math.abs(age - 2.65) * 4);
+      if (state.paw > 0) state.reason = "Пробует лапой";
+    }
+    if (prey && age >= 1.95 && distance < 0.69 && !autoCatch) {
+      if (target.b) {
+        if (
+          state.paw === 0 &&
+          p.distanceTo(target.point) < 0.77 &&
+          visible(p, target)
+        ) {
+          target.b.applyImpulse(
+            new V().copy(direction).multiplyScalar(0.126).setY(0.034),
+            true,
+          );
+          state.paw = 1;
+        }
+      } else autoCatch = lab.catchMouse(p);
+    }
+    if (autoCatch) state.reason = "Поймал мышь";
+    if (
+      autoCatch ||
+      age < 0.48 ||
+      age > (prey ? 2.25 : 2.2) ||
+      (prey && age >= 1.55 && !burst) ||
+      distance < (prey ? 0.55 : 0.68) ||
+      p.distanceTo(origin) > 1.32
+    )
+      return;
+    // Short floor-only approaches. KCC performs the actual sweep and slide.
+    if (p.y > 0.4 || Math.abs(p.y - origin.y) > 0.045) return;
+    const step = burst ? 3.3 : prey ? 0.48 : 0.54;
+    velocity.copy(direction).multiplyScalar(step);
+  }
+  return {
+    state,
+    choose,
+    observe,
+    move,
+    reset,
+    stop,
+    get approaching() {
+      return !!target;
+    },
+    get meal() {
+      return mealAt >= 0 && now - mealAt > 0.32;
+    },
+    afterMeal() {
+      mealAt = -1;
+      state.reason = "Умывается после еды";
+      recent.set("умывается", now);
+    },
+    get startled() {
+      return now < alertUntil;
+    },
+  };
+}

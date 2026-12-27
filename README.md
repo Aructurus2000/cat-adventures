@@ -160,3 +160,19 @@ Independent implementations inspired by [Pet Simulator](https://github.com/Vuena
 for portions and needs, [Cheapwater](https://github.com/mqnc/cheapwater) and
 [analytic water shaders](https://github.com/boona13/threejs-grass-water-shaders)
 for localized wave effects. No code or assets imported.
+
+### Contextual behaviour (lab)
+
+Leave the controls untouched for 30 seconds on clear ground, or click
+«Действие» near a prop. The label explains the current reaction. The cat
+samples nearby movement and collisions four times a second. Recent actions
+lose priority. Food and water are options only within reach. A completed
+meal can lead to grooming and rest. The cat investigates objects and can
+stalk the striped ball or mouse on level ground. Input interrupts the sequence.
+The apartment has no autonomous pursuit.
+
+Behaviour references, independently implemented with the existing skeleton:
+[Cats Protection on play](https://www.cats.org.uk/help-and-advice/cat-behaviour/cats-and-play),
+[tail signals](https://www.cats.org.uk/cats-blog/why-do-cats-have-tails),
+[FelineVMA](https://catvets.com/resource/setting-up-for-success/) and
+[Procedural Animals](https://github.com/majidmanzarpour/threejs-procedural-animals/blob/main/src/species/cat/behaviour.js).

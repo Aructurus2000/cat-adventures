@@ -294,7 +294,9 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     water.position.y = 0.067 + sips * 0.009;
     kibble.forEach((m, i) => (m.visible = i < food * 10));
   }
+  let meal = false;
   function reset() {
+    meal = false;
     release();
     food = 3;
     sips = 6;
@@ -433,10 +435,12 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
         hydration = Math.min(100, hydration + 18);
       }
       if (action === "поесть") {
+        meal = true;
         food--;
         full = Math.min(100, full + 24);
       }
       if (action === "съесть лакомство") {
+        meal = true;
         treat.visible = false;
         full = Math.min(100, full + 12);
       }
@@ -459,6 +463,19 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     tick,
     reset,
     follow,
+    ball: ball.b,
+    takeMeal() {
+      const done = meal;
+      meal = false;
+      return done;
+    },
+    need(p: T.Vector3, f: T.Vector3) {
+      const name = select(p, f);
+      return (name === "пить" && hydration < 32) ||
+        (name === "поесть" && full < 32)
+        ? name
+        : "";
+    },
     interact,
     cancel: () => {
       action = "";
