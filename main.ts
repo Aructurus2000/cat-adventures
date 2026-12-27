@@ -1,3 +1,4 @@
+import { furnish } from "./room";
 import { Motor, traverse, clamp } from "./movement";
 import { createRig } from "./rig";
 import { ledge, tuning } from "./traversal";
@@ -7,11 +8,16 @@ import R from "@dimforge/rapier3d-compat";
 const ui = (id: string) => document.getElementById(id) as HTMLInputElement;
 async function boot() {
   await R.init();
+  const params = new URLSearchParams(location.search);
+  const roomMode =
+    !params.has("lab") && (!params.has("test") || params.has("room"));
+  ui("tasks").hidden = !roomMode;
+  ui("place").textContent = roomMode ? "Комната" : "Полигон";
   const world = new R.World({ x: 0, y: -14, z: 0 }),
     dt = 1 / 60;
   world.timestep = dt;
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(56, 1, 0.04, 80),
+    camera = new T.PerspectiveCamera(roomMode ? 65 : 56, 1, 0.04, 80),
     renderer = new T.WebGLRenderer();
   document.body.append(renderer.domElement);
   scene.background = new T.Color(0xc8e1eb);
@@ -75,40 +81,47 @@ async function boot() {
       world.createRigidBody(R.RigidBodyDesc.fixed()),
     );
   }
-  block(0, -0.2, 0, 20, 0.4, 20, 0xaabdc6);
-  const grid = new T.GridHelper(20, 40, slate, 0x92a8b5);
-  grid.position.y = 0.003;
-  scene.add(grid);
-  for (const s of [-1, 1]) {
-    block(10 * s, 0.75, 0, 0.2, 1.5, 20);
-    block(0, 0.75, 10 * s, 20, 1.5, 0.2);
+  let wall: R.Collider,
+    shelf: R.Collider,
+    trunk: R.Collider,
+    post: R.Collider,
+    crate: R.RigidBody;
+  if (!roomMode) {
+    block(0, -0.2, 0, 20, 0.4, 20, 0xaabdc6);
+    const grid = new T.GridHelper(20, 40, slate, 0x92a8b5);
+    grid.position.y = 0.003;
+    scene.add(grid);
+    for (const s of [-1, 1]) {
+      block(10 * s, 0.75, 0, 0.2, 1.5, 20);
+      block(0, 0.75, 10 * s, 20, 1.5, 0.2);
+    }
+    for (let i = 1; i <= 6; i++)
+      block(
+        0,
+        0.08 * i,
+        1.3 - 0.6 * i,
+        2,
+        0.16 * i,
+        0.6,
+        i % 2 ? mint : 0x70ddcc,
+      );
+    block(0, 0.48, -3.5, 2, 0.96, 1.8);
+    block(3, 0.4, -1, 2, 0.16, 4, mint, 0.25);
+    block(3, 0.486, -4, 2, 0.972, 2.2);
+    block(1.5, 0.88, -3.6, 1, 0.16, 0.48, 0xffba56);
+    wall = block(-3, 1, -2, 2, 2, 0.4, 0xc76b59);
+    block(-5, 0.3, -4, 1, 0.6, 1);
+    block(-5, 0.6, -6, 1, 1.2, 1);
+    // East practice lane: hurdle, roll-out, low bench.
+    block(8.75, 0.16, 2, 2, 0.32, 0.38, 0xffba56);
+    block(8.75, 0.61, -4.5, 2.4, 0.12, 1.2, mint);
+    for (const x of [7.7, 9.8]) block(x, 0.275, -4.5, 0.16, 0.55, 1.2);
+    block(-8, 1.1, -5, 0.48, 0.2, 4, mint);
+    block(-8, 0.55, -2.5, 1.2, 1.1, 1);
+    post = block(1.4, 0.43, 6.5, 0.62, 0.86, 0.32, 0xb57946);
+    for (let i = 0; i < 6; i++)
+      shape(scene, 0xf7cf89, 1.4, 0.17 + i * 0.11, 6.664, 0.62, 0.028, 0.009);
   }
-  for (let i = 1; i <= 6; i++)
-    block(
-      0,
-      0.08 * i,
-      1.3 - 0.6 * i,
-      2,
-      0.16 * i,
-      0.6,
-      i % 2 ? mint : 0x70ddcc,
-    );
-  block(0, 0.48, -3.5, 2, 0.96, 1.8);
-  block(3, 0.4, -1, 2, 0.16, 4, mint, 0.25);
-  block(3, 0.486, -4, 2, 0.972, 2.2);
-  block(1.5, 0.88, -3.6, 1, 0.16, 0.48, 0xffba56);
-  const wall = block(-3, 1, -2, 2, 2, 0.4, 0xc76b59);
-  block(-5, 0.3, -4, 1, 0.6, 1);
-  block(-5, 0.6, -6, 1, 1.2, 1);
-  // East practice lane: hurdle, roll-out, low bench.
-  block(8.75, 0.16, 2, 2, 0.32, 0.38, 0xffba56);
-  block(8.75, 0.61, -4.5, 2.4, 0.12, 1.2, mint);
-  for (const x of [7.7, 9.8]) block(x, 0.275, -4.5, 0.16, 0.55, 1.2);
-  block(-8, 1.1, -5, 0.48, 0.2, 4, mint);
-  block(-8, 0.55, -2.5, 1.2, 1.1, 1);
-  const post = block(1.4, 0.43, 6.5, 0.62, 0.86, 0.32, 0xb57946);
-  for (let i = 0; i < 6; i++)
-    shape(scene, 0xf7cf89, 1.4, 0.17 + i * 0.11, 6.664, 0.62, 0.028, 0.009);
   const cat = new T.Group();
   scene.add(cat);
   const body = world.createRigidBody(
@@ -123,7 +136,7 @@ async function boot() {
   ctrl.enableAutostep(0.21, 0.14, false);
   ctrl.enableSnapToGround(0.19);
   ctrl.setApplyImpulsesToDynamicBodies(false);
-  block(5, 0.15, 5, 2, 0.3, 0.65, 0x83674d);
+  if (!roomMode) block(5, 0.15, 5, 2, 0.3, 0.65, 0x83674d);
   const props = [
     [-1, 4, 0.5],
     [1, 4, 3],
@@ -139,7 +152,7 @@ async function boot() {
     [6.3, 3, 0.5, 0.21],
     [6.8, 5, 0.32, 0.22],
   ]
-    .slice(0, 40)
+    .slice(0, roomMode ? 0 : 40)
     .map(([x, z, m, y = 1], i) => {
       const sphere = i === 2 || i === 3 || i === 12,
         start = new V(x, y, z);
@@ -178,50 +191,51 @@ async function boot() {
       };
     });
 
-  // A rigid pendulum with a single ball joint and a visual stem.
-  const rest = new V(2.4, 0.44, 5.6);
-  const pin = world.createRigidBody(
-    R.RigidBodyDesc.fixed().setTranslation(2.4, 1.64, 5.6),
-  );
-  const toy = world.createRigidBody(
-    R.RigidBodyDesc.dynamic()
-      .setTranslation(rest.x, rest.y, rest.z)
-      .setAngularDamping(0.6)
-      .setLinearDamping(0.65)
-      .setCcdEnabled(true),
-  );
-  world.createCollider(
-    R.ColliderDesc.ball(0.15).setMass(0.28).setRestitution(0.42),
-    toy,
-  );
-  world.createImpulseJoint(
-    R.JointData.spherical(new V(), new V(0, 1.2, 0)),
-    pin,
-    toy,
-    true,
-  );
-  const bob = shape(
-    scene,
-    0xee4168,
-    rest.x,
-    rest.y,
-    rest.z,
-    0.3,
-    0.3,
-    0.3,
-    ball,
-  );
-  shape(bob, slate, 0, 2, 0, 0.052, 4, 0.052);
-  block(3.24, 0.85, 5.6, 0.09, 1.7, 0.09);
-  block(2.8, 1.7, 5.6, 0.97, 0.08, 0.09);
-  props.push({
-    b: toy,
-    start: rest,
-    prev: rest.clone(),
-    q: new T.Quaternion(),
-    mesh: bob,
-  });
-
+  if (!roomMode) {
+    // A rigid pendulum with a single ball joint and a visual stem.
+    const rest = new V(2.4, 0.44, 5.6);
+    const pin = world.createRigidBody(
+      R.RigidBodyDesc.fixed().setTranslation(2.4, 1.64, 5.6),
+    );
+    const toy = world.createRigidBody(
+      R.RigidBodyDesc.dynamic()
+        .setTranslation(rest.x, rest.y, rest.z)
+        .setAngularDamping(0.6)
+        .setLinearDamping(0.65)
+        .setCcdEnabled(true),
+    );
+    world.createCollider(
+      R.ColliderDesc.ball(0.15).setMass(0.28).setRestitution(0.42),
+      toy,
+    );
+    world.createImpulseJoint(
+      R.JointData.spherical(new V(), new V(0, 1.2, 0)),
+      pin,
+      toy,
+      true,
+    );
+    const bob = shape(
+      scene,
+      0xee4168,
+      rest.x,
+      rest.y,
+      rest.z,
+      0.3,
+      0.3,
+      0.3,
+      ball,
+    );
+    shape(bob, slate, 0, 2, 0, 0.052, 4, 0.052);
+    block(3.24, 0.85, 5.6, 0.09, 1.7, 0.09);
+    block(2.8, 1.7, 5.6, 0.97, 0.08, 0.09);
+    props.push({
+      b: toy,
+      start: rest,
+      prev: rest.clone(),
+      q: new T.Quaternion(),
+      mesh: bob,
+    });
+  }
   function prop(
     x: number,
     y: number,
@@ -251,37 +265,43 @@ async function boot() {
     });
     return b;
   }
-  const crate = prop(-2.5, 0.34, 6.4, 1.35, 0.66, 0.8, 5, 0xb97a51);
-  prop(4.1, 0.38, 5.2, 0.13, 0.14, 0.13, 0.09, 0xeb4776);
-  block(-7.5, 0.007, 4, 2, 0.014, 9, 0x8edaf5).setFriction(0.08);
-  const pivot = world.createRigidBody(
-    R.RigidBodyDesc.fixed().setTranslation(6.5, 0.54, 0),
-  );
-  const startDoor = new V(7.25, 0.54, 0);
-  const door = world.createRigidBody(
-    R.RigidBodyDesc.dynamic()
-      .setTranslation(7.25, 0.54, 0)
-      .setAngularDamping(2),
-  );
-  world.createCollider(
-    R.ColliderDesc.cuboid(0.75, 0.49, 0.05).setMass(1.3),
-    door,
-  );
-  const hinge = world.createImpulseJoint(
-    R.JointData.revolute(new V(), new V(-0.75, 0, 0), new V(0, 1, 0)),
-    pivot,
-    door,
-    true,
-  ) as R.RevoluteImpulseJoint;
-  hinge.setLimits(-1.45, 1.45);
-  shape(scene, slate, 6.46, 0.6, 0, 0.09, 1.2, 0.12);
-  props.push({
-    b: door,
-    start: startDoor,
-    prev: startDoor.clone(),
-    q: new T.Quaternion(),
-    mesh: shape(scene, mint, 7.25, 0.54, 0, 1.5, 0.98, 0.1),
-  });
+  const room = roomMode ? furnish(scene, block, prop) : null;
+  if (room) {
+    crate = room.crate;
+    post = room.post;
+  } else {
+    crate = prop(-2.5, 0.34, 6.4, 1.35, 0.66, 0.8, 5, 0xb97a51);
+    prop(4.1, 0.38, 5.2, 0.13, 0.14, 0.13, 0.09, 0xeb4776);
+    block(-7.5, 0.007, 4, 2, 0.014, 9, 0x8edaf5).setFriction(0.08);
+    const pivot = world.createRigidBody(
+      R.RigidBodyDesc.fixed().setTranslation(6.5, 0.54, 0),
+    );
+    const startDoor = new V(7.25, 0.54, 0);
+    const door = world.createRigidBody(
+      R.RigidBodyDesc.dynamic()
+        .setTranslation(7.25, 0.54, 0)
+        .setAngularDamping(2),
+    );
+    world.createCollider(
+      R.ColliderDesc.cuboid(0.75, 0.49, 0.05).setMass(1.3),
+      door,
+    );
+    const hinge = world.createImpulseJoint(
+      R.JointData.revolute(new V(), new V(-0.75, 0, 0), new V(0, 1, 0)),
+      pivot,
+      door,
+      true,
+    ) as R.RevoluteImpulseJoint;
+    hinge.setLimits(-1.45, 1.45);
+    shape(scene, slate, 6.46, 0.6, 0, 0.09, 1.2, 0.12);
+    props.push({
+      b: door,
+      start: startDoor,
+      prev: startDoor.clone(),
+      q: new T.Quaternion(),
+      mesh: shape(scene, mint, 7.25, 0.54, 0, 1.5, 0.98, 0.1),
+    });
+  }
   let approach = 0,
     releaseLock = false,
     slope = 0;
@@ -299,52 +319,57 @@ async function boot() {
     time = 0,
     acc = 0;
 
-  block(-2, 0.42, 1.8, 1.5, 0.84, 1.5, mint);
+  if (!roomMode) {
+    block(-2, 0.42, 1.8, 1.5, 0.84, 1.5, mint);
 
-  const shelf = block(5, 0.825, 1, 2.2, 1.65, 1.6, 0x5489b4);
-  shape(scene, 0xffd45b, 5, 1.61, 1.808, 2.2, 0.08, 0.018);
-  const trunk = world.createCollider(
-    R.ColliderDesc.cylinder(1.25, 0.4).setTranslation(-5, 1.25, 2),
-    world.createRigidBody(R.RigidBodyDesc.fixed()),
-  );
-  shape(
-    scene,
-    0x995738,
-    -5,
-    1.25,
-    2,
-    1,
-    1,
-    1,
-    new T.CylinderGeometry(0.4, 0.4, 2.5, 16),
-  );
-  shape(
-    scene,
-    mint,
-    -5,
-    1,
-    2,
-    1,
-    1,
-    1,
-    new T.CylinderGeometry(0.41, 0.41, 0.14, 16),
-  );
-  block(-5, 2.38, 0.7, 1.4, 0.24, 2, 0x966040);
-  shape(scene, 0x428275, -5, 4.9, -0.7, 1.9, 1.3, 1.5, ball);
-
-  const branches = [
-    new V(-5, 2.86, 1.18),
-    new V(-6.42, 3.16, 1.18),
-    new V(-3.58, 3.16, 1.18),
-    new V(-5, 3.25, -0.45),
-    new V(-5, 3.58, -1.92),
-  ];
+    shelf = block(5, 0.825, 1, 2.2, 1.65, 1.6, 0x5489b4);
+    shape(scene, 0xffd45b, 5, 1.61, 1.808, 2.2, 0.08, 0.018);
+    trunk = world.createCollider(
+      R.ColliderDesc.cylinder(1.25, 0.4).setTranslation(-5, 1.25, 2),
+      world.createRigidBody(R.RigidBodyDesc.fixed()),
+    );
+    shape(
+      scene,
+      0x995738,
+      -5,
+      1.25,
+      2,
+      1,
+      1,
+      1,
+      new T.CylinderGeometry(0.4, 0.4, 2.5, 16),
+    );
+    shape(
+      scene,
+      mint,
+      -5,
+      1,
+      2,
+      1,
+      1,
+      1,
+      new T.CylinderGeometry(0.41, 0.41, 0.14, 16),
+    );
+    block(-5, 2.38, 0.7, 1.4, 0.24, 2, 0x966040);
+    shape(scene, 0x428275, -5, 4.9, -0.7, 1.9, 1.3, 1.5, ball);
+  }
+  const branches = roomMode
+    ? []
+    : [
+        new V(-5, 2.86, 1.18),
+        new V(-6.42, 3.16, 1.18),
+        new V(-3.58, 3.16, 1.18),
+        new V(-5, 3.25, -0.45),
+        new V(-5, 3.58, -1.92),
+      ];
   for (const v of branches.slice(1))
     block(v.x, v.y - 0.45, v.z, 1.24, 0.18, 1.55, 0xab7146);
-  const catches = [-1, 1].flatMap((side) => [
-    new V(-3 + side * 1.85, 1.62, -0.96),
-    new V(-5 + side * 1.85, 2.32, 3.24),
-  ]);
+  const catches = roomMode
+    ? []
+    : [-1, 1].flatMap((side) => [
+        new V(-3 + side * 1.85, 1.62, -0.96),
+        new V(-5 + side * 1.85, 2.32, 3.24),
+      ]);
   for (const v of catches)
     block(v.x, v.y - 0.45, v.z, 0.88, 0.18, 0.92, 0xc68e55);
   const planner = landingPlanner(world, col);
@@ -589,6 +614,7 @@ async function boot() {
         : "падение";
   }
   function reset() {
+    room?.reset();
     habit = "";
     quiet = age = choice = 0;
     heldOnly = false;
@@ -640,6 +666,7 @@ async function boot() {
     world.step();
   }
   ui("reset").onclick = reset;
+  ui("again").onclick = reset;
 
   const aliases: Record<string, string> = {
     ArrowUp: "KeyW",
@@ -652,6 +679,7 @@ async function boot() {
     if (keys.has(code)) return;
     keys.add(code);
     if (code === "KeyR") reset();
+    if (room?.done()) return;
     if (rolling) return;
     if (ground && !route.length && charge < 0) {
       if (code === "ControlLeft" || code === "ControlRight") {
@@ -896,6 +924,7 @@ async function boot() {
       prev.z < 2.96 &&
       prev.y < 2.45;
     treeNear =
+      !roomMode &&
       near &&
       world.castRay(
         new R.Ray(prev, new V(0, 0, -1)),
@@ -946,6 +975,7 @@ async function boot() {
           vy = 0;
           kick.setScalar(0);
         } else if (
+          !roomMode &&
           Math.abs(prev.x - 5) < 0.8 &&
           prev.z >= 2.1 &&
           prev.z < 2.22 &&
@@ -1025,9 +1055,14 @@ async function boot() {
       !jump &&
       (requested || scan-- <= 0)
     ) {
+      if (requested && room?.exit(prev)) {
+        requested = false;
+        return;
+      }
       let path = planner.plan(prev, aim);
       kind = "jump";
       if (
+        !roomMode &&
         !path.length &&
         Math.abs(prev.x - 5) < 3 &&
         prev.z > 1.8 &&
@@ -1182,6 +1217,7 @@ async function boot() {
           custom() ? +ui("hit").value : 3,
           target.mass() * (target.mass() < 0.15 ? 1.12 : 5),
         );
+        room?.touch(target.handle);
         target.applyImpulseAtPoint(
           forward.clone().setY(0.13).multiplyScalar(strength),
           swipe!.witness1,
@@ -1249,6 +1285,7 @@ async function boot() {
       const closing =
         dir.dot(toward) - new V().copy(other.linvel()).dot(toward);
       if (closing <= 0 || dir.dot(toward) <= 0) continue;
+      room?.touch(other.handle);
       pushed.add(other.handle);
       const impulse = Math.min(0.32, closing / (1 / 3.5 + 1 / other.mass()));
       other.applyImpulseAtPoint(
@@ -1280,7 +1317,11 @@ async function boot() {
     } else if (!used) {
       for (let i = 0; i < ctrl.numComputedCollisions(); i++) {
         const c = ctrl.computedCollision(i);
-        if (c?.collider?.handle === wall.handle && Math.abs(c.normal1.y) < 0.1)
+        if (
+          !roomMode &&
+          c?.collider?.handle === wall?.handle &&
+          Math.abs(c.normal1.y) < 0.1
+        )
           wallNormal = new V().copy(c.normal1).setY(0).normalize();
       }
     }
@@ -1302,8 +1343,11 @@ async function boot() {
   function advance(seconds: number) {
     acc = Math.min(acc + seconds, 4 * dt);
     while (acc >= dt) {
-      step();
-      idle(dt);
+      if (!room?.done()) {
+        step();
+        room?.tick(body.translation(), ground);
+        idle(dt);
+      }
       acc -= dt;
     }
   }
@@ -1473,6 +1517,8 @@ async function boot() {
     if (resting)
       hint.textContent = "WASD — ползти · Shift — быстрее · X — встать";
     if (brace) hint.textContent = "H + W — толкать";
+    if (room && !route.length && ground && !low && !brace)
+      hint.textContent = room.hint(prev) || hint.textContent;
     if (habit) hint.textContent = "";
     hint.hidden = !hint.textContent;
     lines.visible = ui("debug").checked;
@@ -1512,7 +1558,7 @@ async function boot() {
     }
     requestAnimationFrame(frame);
   }
-  if (location.search === "?test")
+  if (params.has("test"))
     Object.assign(window, {
       lab: {
         rig,
