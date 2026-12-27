@@ -361,7 +361,7 @@ async function boot() {
     const toggle = document.createElement("button");
     toggle.textContent = "Сухо";
     toggle.title = "Переключить дождь";
-    ui("place").after(toggle);
+    ui("show").after(toggle);
     const positions = new Float32Array(720 * 3);
     for (let i = 0; i < positions.length; i++)
       positions[i] = i % 3 === 1 ? Math.random() * 8 : Math.random() * 20 - 10;
