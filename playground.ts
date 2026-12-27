@@ -576,6 +576,7 @@ export function playground(
     reset,
     tick,
     warm,
+    sheltered: (p: R.Vector) => near(p, 8.4, 7.5, 0.59),
     interact,
     station,
     impact,

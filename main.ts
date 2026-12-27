@@ -710,6 +710,7 @@ async function boot() {
           forward,
           scratch,
           !!hot,
+          wetTime > 4,
         );
         if (!habit) {
           quiet = 0;
@@ -749,7 +750,7 @@ async function boot() {
           mind.state.reason = "Отдых после еды";
         }
       } else if (
-        age >= (mind?.playing ? 5.6 : mind?.approaching ? 3.05 : 4) &&
+        age >= (habit === "отряхивается" ? 2.5 : mind?.playing ? 5.6 : mind?.approaching ? 3.05 : 4) &&
         habit !== habits[2]
       ) {
         interrupt();
@@ -809,6 +810,7 @@ async function boot() {
     catchPoint = undefined;
     side = 1;
     rig.reset();
+    rig.chase = rig.shake = 0;
     rig.stretch = rig.wash = rig.scratch = 0;
     air = speed = 0;
     rig.root.rotation.set(0, 0, 0);
@@ -1809,9 +1811,13 @@ async function boot() {
       rig.sleep +=
         ((nap ? T.MathUtils.smoothstep(age, 1, 3) : 0) - rig.sleep) * ease;
       rig.lap += ((lab?.station.lap ?? 0) - rig.lap) * blend;
-      if (nap && age > 3) m.reason = "Спит клубочком";
+      if (nap && age > 3) m.reason = lab?.sheltered(prev) ? "Спит в коробке" : "Спит клубочком";
+      const chasing = habit === "ловит хвост";
+      const shaking = habit === "отряхивается" && age < 2.2;
+      rig.chase += ((chasing ? Math.min(1, (4 - age) * 3) : 0) - rig.chase) * ease;
+      rig.shake += ((shaking ? Math.sin(age * 25) : 0) - rig.shake) * blend;
       rig.look +=
-        ((resting || habit === habits[1] ? 0 : m.look) - rig.look) * blend;
+        ((resting || habit === habits[1] ? 0 : chasing ? -1 : m.look) - rig.look) * blend;
       rig.alarm += (m.alarm - rig.alarm) * blend;
       rig.stalk +=
         (Math.max(m.hunt, low ? 0 : (lab?.ready ?? 0)) - rig.stalk) * blend;
