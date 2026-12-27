@@ -1,3 +1,4 @@
+import { playground } from "./playground";
 import { furnish } from "./room";
 import { Motor, traverse, clamp } from "./movement";
 import { createRig } from "./rig";
@@ -265,6 +266,7 @@ async function boot() {
     });
     return b;
   }
+  let lab: ReturnType<typeof playground> | undefined;
   const room = roomMode ? furnish(scene, block, prop) : null;
   if (room) {
     crate = room.crate;
@@ -273,6 +275,7 @@ async function boot() {
     crate = prop(-2.5, 0.34, 6.4, 1.35, 0.66, 0.8, 5, 0xb97a51);
     prop(4.1, 0.38, 5.2, 0.13, 0.14, 0.13, 0.09, 0xeb4776);
     block(-7.5, 0.007, 4, 2, 0.014, 9, 0x8edaf5).setFriction(0.08);
+    lab = playground(scene, world, col, block, prop, props);
     const pivot = world.createRigidBody(
       R.RigidBodyDesc.fixed().setTranslation(6.5, 0.54, 0),
     );
@@ -483,9 +486,10 @@ async function boot() {
   let quiet = 0,
     habit = "",
     age = 0,
-    paused = !document.hasFocus(),
+    paused = document.hidden,
     choice = 0;
   function interrupt() {
+    lab?.cancel();
     if (habit === habits[2] && posture(false)) resting = false;
     quiet = age = 0;
     habit = "";
@@ -562,14 +566,15 @@ async function boot() {
     }
     if (!habit) {
       quiet += seconds;
-      if (quiet + 1e-8 < 30) return;
+      const hot = lab?.warm(body.translation());
+      if (quiet + 1e-8 < (hot ? 2.7 : 30)) return;
       if (!safeFloor()) {
         quiet = 0;
         return;
       }
       const scratch = reachable();
       const options = scratch ? [3, 1, 0, 2] : [0, 1, 2];
-      habit = habits[options[choice++ % options.length]];
+      habit = hot ? habits[2] : habits[options[choice++ % options.length]];
       if (habit === habits[2]) {
         posture(true);
         resting = true;
@@ -580,7 +585,7 @@ async function boot() {
       if (!safeFloor() || (habit === habits[3] && !reachable())) interrupt();
       else if (age >= 4 && habit !== habits[2]) {
         interrupt();
-        quiet = 18;
+        quiet = 23;
       }
     }
   }
@@ -615,6 +620,8 @@ async function boot() {
   }
   function reset() {
     room?.reset();
+    lab?.reset();
+    rig.sun = rig.drink = 0;
     habit = "";
     quiet = age = choice = 0;
     heldOnly = false;
@@ -667,6 +674,12 @@ async function boot() {
   }
   ui("reset").onclick = reset;
   ui("again").onclick = reset;
+  ui("extras").hidden = !lab;
+  ui("show").onclick = () => {
+    interrupt();
+    quiet = 30;
+    idle(0);
+  };
 
   const aliases: Record<string, string> = {
     ArrowUp: "KeyW",
@@ -762,6 +775,14 @@ async function boot() {
       e.preventDefault();
     }
     if (e.code === "Space" || aliases[e.code]) e.preventDefault();
+    if (
+      !/^(Key[WASDQEFGHCRX]|ShiftLeft|ShiftRight|ControlLeft|ControlRight|Arrow(Left|Right|Up|Down)|Space)$/.test(
+        e.code,
+      )
+    ) {
+      interrupt();
+      return;
+    }
     if (!e.repeat) down(aliases[e.code] ?? e.code);
   };
   onkeyup = (e) => release(aliases[e.code] ?? e.code);
@@ -770,7 +791,7 @@ async function boot() {
     quiet = 0;
   };
   document.addEventListener("visibilitychange", () => {
-    paused = document.hidden || !document.hasFocus();
+    paused = document.hidden;
     interrupt();
   });
   document.addEventListener("pointerdown", interrupt);
@@ -811,7 +832,8 @@ async function boot() {
     }
   };
   document.addEventListener("mousemove", (e) => {
-    if (e.movementX || e.movementY) interrupt();
+    if (Math.abs(e.movementX) + Math.abs(e.movementY) < 2) return;
+    interrupt();
     if (
       document.pointerLockElement !== canvas &&
       !(e.buttons === 1 && e.target === canvas)
@@ -1055,6 +1077,11 @@ async function boot() {
       !jump &&
       (requested || scan-- <= 0)
     ) {
+      if (requested && lab?.interact(prev)) {
+        requested = false;
+        ring.visible = false;
+        return;
+      }
       if (requested && room?.exit(prev)) {
         requested = false;
         return;
@@ -1346,6 +1373,7 @@ async function boot() {
       if (!room?.done()) {
         step();
         room?.tick(body.translation(), ground);
+        lab?.tick(prev, dt);
         idle(dt);
       }
       acc -= dt;
@@ -1358,6 +1386,7 @@ async function boot() {
     steps = 0;
 
   function frame(now: number) {
+    if (paused && !document.hidden) paused = false;
     const seconds = (now - last) / 1000;
     last = now;
     const t = performance.now();
@@ -1372,6 +1401,9 @@ async function boot() {
     const turn = Math.atan2(-forward.x, -forward.z) - cat.rotation.y;
     cat.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
     const animStart = performance.now();
+    rig.sun +=
+      ((habit === habits[2] && lab?.warm(prev) ? 1 : 0) - rig.sun) * blend;
+    rig.drink += ((lab?.drinking() ? 1 : 0) - rig.drink) * blend;
     rig.low = resting ? 2 : low ? 1 : 0;
     const weight = Math.min(1, age * 3, Math.max(0, (4 - age) * 3));
     rig.stretch += ((habit === habits[0] ? weight : 0) - rig.stretch) * blend;
@@ -1445,7 +1477,9 @@ async function boot() {
 
     yaw += (desiredYaw - yaw) * (1 - Math.exp(-20 * seconds));
     pitch += (desiredPitch - pitch) * blend;
-    const anchor = cat.position.clone().add(new V(0, 0.54, 0));
+    const inTube =
+      lab && low && Math.abs(prev.x + 5) < 0.6 && Math.abs(prev.z - 6.9) < 1.85;
+    const anchor = cat.position.clone().add(new V(0, inTube ? 0.34 : 0.54, 0));
     const look = new V(-Math.sin(yaw), 0, -Math.cos(yaw));
     const target = anchor
       .clone()
@@ -1475,6 +1509,16 @@ async function boot() {
       : ray.length();
     boom = Math.min(limit, boom + blend * (limit - boom));
     camera.position.copy(anchor).addScaledVector(ray.normalize(), boom);
+    if (inTube) {
+      camera.position
+        .copy(anchor)
+        .addScaledVector(
+          new V(Math.sin(yaw), 0, Math.cos(yaw)),
+          Math.min(0.82, boom),
+        )
+        .setY(0.42);
+      focus.y = 0.28;
+    }
     camera.lookAt(anchor.lerp(focus, Math.min(1, boom / 1.3)));
     ui("motion").textContent = mode();
     const hint = ui("hint");
@@ -1519,7 +1563,15 @@ async function boot() {
     if (brace) hint.textContent = "H + W — толкать";
     if (room && !route.length && ground && !low && !brace)
       hint.textContent = room.hint(prev) || hint.textContent;
+    if (lab && ground && !route.length)
+      hint.textContent = lab.hint(prev) || hint.textContent;
     if (habit) hint.textContent = "";
+    if (lab)
+      ui("clock").textContent =
+        habit ||
+        "До действия · " +
+          Math.max(0, Math.ceil((lab.warm(prev) ? 2.7 : 30) - quiet)) +
+          " с";
     hint.hidden = !hint.textContent;
     lines.visible = ui("debug").checked;
     if (lines.visible) {
