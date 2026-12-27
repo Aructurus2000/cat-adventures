@@ -307,10 +307,35 @@ try {
     }
     function tapBranch(k) {
       press(k);
+      tap("KeyE");
       ticks(3);
       up(k);
       ticks(36);
     }
+    const summit = body.translation();
+    press("KeyD");
+    ticks(7);
+    up("KeyD");
+    ticks(7);
+    checks.strafeTop = state() && body.translation().x > summit.x + 0.14;
+    press("KeyW");
+    ticks(9);
+    checks.freeTop = body.translation().z < summit.z - 0.16;
+    tap("Space");
+    ticks(55);
+    up("KeyW");
+    ticks(48);
+    metrics.summit = [summit, body.translation()];
+    checks.dropTop = state() && body.translation().y < 1.6;
+    start(3.3, 1);
+    press("KeyD");
+    tap("Space");
+    ticks(26);
+    checks.sideGrip = flying();
+    ticks(32);
+    metrics.side = body.translation();
+    checks.sidePull = state() && body.translation().y > 1.95;
+    up("KeyD");
     const crate = props[14].b;
     start(-2.5, 7.22);
     tap("KeyH");
@@ -348,15 +373,33 @@ try {
     ticks(20);
     return { checks, metrics };
   });
-  await page.mouse.move(500, 300);
-  await page.mouse.down();
+  await page.keyboard.press("r");
+  await page.mouse.click(500, 300);
+  await page.waitForFunction(() => document.pointerLockElement);
+  assert.equal(await page.evaluate(() => window.lab.control().paw), 0);
+  for (const [button, side] of [
+    ["left", -1],
+    ["right", 1],
+  ]) {
+    await page.mouse.click(500, 300, { button });
+    await page.waitForFunction(
+      (s) => window.lab.control().paw > 0 && window.lab.control().side === s,
+      side,
+      { timeout: 2000 },
+    );
+    await page.waitForTimeout(300);
+  }
   await page.mouse.move(710, 350, { steps: 5 });
-  await page.mouse.up();
-  assert(Math.abs(await page.evaluate(() => window.lab.view().yaw)) < 0.05);
+  await page.waitForFunction(
+    () => Math.abs(window.lab.view().yaw) > 0.35,
+    null,
+    { timeout: 3000 },
+  );
+  await page.evaluate(() => document.exitPointerLock());
+  await page.keyboard.press("r");
   await page.keyboard.down("ArrowLeft");
-  await page.waitForFunction(() => window.lab.view().yaw > 1, null, {
-    timeout: 4000,
-  });
+  await page.waitForFunction(() => window.lab.body.translation().x < -0.5);
+  assert(Math.abs(await page.evaluate(() => window.lab.view().yaw)) < 0.05);
   await page.keyboard.up("ArrowLeft");
   await page.keyboard.press("r");
   await page.evaluate(() => {
