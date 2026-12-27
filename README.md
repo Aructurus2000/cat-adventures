@@ -87,6 +87,30 @@ Tap Q to roll along WASD or forward by default. Early in flight Q rotates
 the pose once without changing velocity. Late presses tuck instead. On the
 trunk Q still releases the grip. The camera stays level.
 
-Toggle C to sneak under the mint bench. The capsule shrinks from 0.68 to
-0.46 m. Exit before standing or jumping. X toggles rest, movement wakes
-the cat. Open the top-left help panel for controls and timing.
+## Low movement and balance
+
+Click the canvas first. Hold either Control key to crouch. W/S move cautiously.
+Press A or D while holding Control for one short roll. Release Control to stand
+when clear. C toggles crouch and Q plus arrows works if the browser reserves
+Control shortcuts. Command shortcuts are left alone.
+
+X toggles prone movement. WASD crawls without standing up. Control with A/D
+shifts the body sideways. The capsule shrinks from 0.68 to 0.46 m. X or Space
+can stand up only with room overhead. Only crouching guards against drops.
+Test the narrow mint beam on the far left. Jump or stand to leave the edge.
+
+## Motion references
+
+Independent implementation, no imported modules or assets. Both references
+are MIT licensed. The spider demo targets Three 0.169, while this project uses
+0.178 and the animal package accepts 0.160 or later.
+
+- [Cat behaviour](https://github.com/majidmanzarpour/threejs-procedural-animals/blob/c95ae49346aa8e140a924376cec6cf0073d99512/src/species/cat/behaviour.js) informed slow blinking during quiet poses.
+- [Spider stance](https://github.com/majidmanzarpour/threejs-procedural-spider/blob/763f814a8e5b584630a70e911236544f2e5b88e3/src/spider/Spider.js) informed world-space paw targets during slow steps. The two-link solver still works in the sagittal plane.
+
+## Proposed milestones
+
+1. Stabilize controls, collision handling and foot IK across narrow supports.
+2. Add expressive cat actions and object interactions.
+3. Build one playable room with small goals.
+4. Expand the world and progression. Consider NPCs and networking afterwards.

@@ -104,6 +104,8 @@ async function boot() {
   block(8.75, 0.16, 2, 2, 0.32, 0.38, 0xffba56);
   block(8.75, 0.61, -4.5, 2.4, 0.12, 1.2, mint);
   for (const x of [7.7, 9.8]) block(x, 0.275, -4.5, 0.16, 0.55, 1.2);
+  block(-8, 1.1, -5, 0.48, 0.2, 4, mint);
+  block(-8, 0.55, -2.5, 1.2, 1.1, 1);
   const cat = new T.Group();
   scene.add(cat);
   const body = world.createRigidBody(
@@ -401,6 +403,9 @@ async function boot() {
     air = 0;
     jump = false;
   }
+  let heldOnly = false,
+    sideRoll = 0;
+  const ctrlHeld = () => keys.has("ControlLeft") || keys.has("ControlRight");
   let low = false,
     resting = false,
     spin = 0,
@@ -448,7 +453,7 @@ async function boot() {
   }
   function mode() {
     if (spin > 0) return rolling ? "перекат" : "переворот";
-    if (resting) return "отдых";
+    if (resting) return speed > 0.04 ? "ползёт" : "отдых";
     if (low) return "крадётся";
     if (fold > 0) return "группировка";
     if (transfer && grabbing && route.length > 28) return "хват";
@@ -475,6 +480,8 @@ async function boot() {
         : "падение";
   }
   function reset() {
+    heldOnly = false;
+    sideRoll = 0;
     low = resting = rolling = flipped = false;
     spin = fold = 0;
     col.setShape(normalShape);
@@ -533,6 +540,21 @@ async function boot() {
     keys.add(code);
     if (code === "KeyR") reset();
     if (rolling) return;
+    if (ground && !route.length && charge < 0) {
+      if (code === "ControlLeft" || code === "ControlRight") {
+        if (!low) {
+          heldOnly = true;
+          posture(true);
+          brace = 0;
+        }
+        return;
+      }
+      if (ctrlHeld() && low && (code === "KeyA" || code === "KeyD")) {
+        sideRoll = code === "KeyA" ? -1 : 1;
+        action = true;
+        return;
+      }
+    }
     if (
       ground &&
       !route.length &&
@@ -540,15 +562,20 @@ async function boot() {
       (code === "KeyC" || code === "KeyX")
     ) {
       const lie = code === "KeyX" && !resting;
-      posture(lie || (code === "KeyC" && !low));
+      heldOnly = false;
+      if (!posture(lie || (code === "KeyC" && !low))) return;
       resting = lie;
       brace = 0;
       motor.velocity.setScalar(0);
       return;
     }
-    if (code === "Space" && low) {
-      resting = false;
+    if ((code === "Space" || code === "KeyE") && low) {
       if (!posture(false)) return;
+      heldOnly = resting = false;
+    }
+    if (low && code === "KeyQ" && ground) {
+      action = true;
+      return;
     }
     if (low) return;
     if (code === "Space") {
@@ -578,19 +605,41 @@ async function boot() {
     }
   }
   onkeydown = (e) => {
+    if (e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.code.startsWith("Control")) {
+      if (
+        document.pointerLockElement !== canvas &&
+        document.activeElement !== canvas
+      )
+        return;
+      if (
+        !/^(Control(Left|Right)|Key[WASDQ]|Arrow(Left|Right|Up|Down)|Space)$/.test(
+          e.code,
+        )
+      )
+        return;
+      e.preventDefault();
+    }
     if (e.code === "Space" || aliases[e.code]) e.preventDefault();
     if (!e.repeat) down(aliases[e.code] ?? e.code);
   };
   onkeyup = (e) => release(aliases[e.code] ?? e.code);
   onblur = () => {
     keys.clear();
+    sideRoll = 0;
     jump = hit = action = requested = braceTap = false;
     charge = -1;
     brace = blocked = 0;
   };
   const canvas = renderer.domElement;
+  canvas.tabIndex = 0;
+  canvas.addEventListener("blur", () => {
+    release("ControlLeft");
+    release("ControlRight");
+  });
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onmousedown = (e) => {
+    canvas.focus({ preventScroll: true });
     if (document.pointerLockElement !== canvas) {
       if (e.button === 0 && !ui("bones").checked)
         canvas.requestPointerLock?.()?.catch(() => {});
@@ -643,10 +692,7 @@ async function boot() {
       .normalize()
       .applyAxisAngle(new V(0, 1, 0), desiredYaw);
     const aim = intent.lengthSq() ? intent : gaze;
-    if (resting && (axis || drive)) {
-      resting = false;
-      posture(false);
-    }
+    if (heldOnly && !ctrlHeld() && !rolling && posture(false)) heldOnly = false;
     fold = Math.max(0, fold - dt);
     if (spin > 0) {
       spin = Math.max(0, spin - dt);
@@ -662,7 +708,7 @@ async function boot() {
       !route.length &&
       !used &&
       !spin &&
-      !low &&
+      (!low || ground) &&
       !jump
     ) {
       action = false;
@@ -670,7 +716,8 @@ async function boot() {
         rolling = ground;
         flipped = !ground;
         spinDir.copy(aim);
-        spinAxis.set(aim.z, 0, -aim.x);
+        if (sideRoll) spinDir.set(-gaze.z * sideRoll, 0, gaze.x * sideRoll);
+        spinAxis.set(spinDir.z, 0, -spinDir.x);
         if (ground || vy > 3.5) spin = 0.44;
         else fold = 0.18;
         brace = 0;
@@ -781,6 +828,7 @@ async function boot() {
       }
     }
     action = false;
+    sideRoll = 0;
     wallNormal = null;
     if (climbing) {
       jump = hit = requested = ring.visible = false;
@@ -887,9 +935,15 @@ async function boot() {
     }
 
     dir.copy(motor.velocity);
+    if (resting) dir.clampLength(0, 0.56);
 
     if (rolling)
-      dir.copy(spinDir).multiplyScalar(4.9 * Math.sin((Math.PI * spin) / 0.44));
+      dir
+        .copy(spinDir)
+        .multiplyScalar(
+          (resting ? 1.65 : low ? 3.2 : 4.9) *
+            Math.sin((Math.PI * spin) / 0.44),
+        );
     if (
       !rolling &&
       !used &&
@@ -911,6 +965,7 @@ async function boot() {
       );
       motor.velocity.copy(intent).multiplyScalar(launch);
       dir.copy(motor.velocity);
+      if (resting) dir.clampLength(0, 0.56);
       vy = Math.sqrt(28 * height);
       power = 0;
       branch = -1;
@@ -1003,6 +1058,38 @@ async function boot() {
       }
     }
     jump = hit = false;
+    // Remove only the unsupported component. Gravity and intentional jumps stay active.
+    if (low && ground && !resting && dir.lengthSq() > 0) {
+      const supported = (x: number, z: number) => {
+        const len = Math.hypot(x, z);
+        if (!len) return true;
+        const dx = x / len,
+          dz = z / len;
+        const probe = (lead: number, side: number) =>
+          !!world.castRay(
+            new R.Ray(
+              new V(
+                prev.x + x * dt + lead * dx - side * dz,
+                prev.y + 0.04,
+                prev.z + z * dt + lead * dz + side * dx,
+              ),
+              new V(0, -1, 0),
+            ),
+            0.54,
+            true,
+            undefined,
+            undefined,
+            col,
+          );
+        return probe(0.105, 0) && (probe(0.19, 0.115) || probe(0.19, -0.115));
+      };
+      if (!supported(dir.x, dir.z)) {
+        if (dir.z && supported(0, dir.z)) dir.x = 0;
+        else if (dir.x && supported(dir.x, 0)) dir.z = 0;
+        else dir.setScalar(0);
+        if (!rolling) motor.velocity.copy(dir);
+      }
+    }
     ctrl.computeColliderMovement(col, {
       x: dir.x * dt,
       y: vy * dt,
@@ -1040,7 +1127,20 @@ async function boot() {
     }
     const wasGround = ground;
     // A lingering floor contact during takeoff must not enable a second jump.
-    ground = vy <= 0 && ctrl.computedGrounded();
+    // A resized capsule can briefly sit one controller skin above the floor.
+    const closeSupport =
+      low &&
+      vy <= 0 &&
+      vy > -0.6 &&
+      world.castRay(
+        new R.Ray(prev, new V(0, -1, 0)),
+        0.248,
+        true,
+        undefined,
+        undefined,
+        col,
+      );
+    ground = vy <= 0 && (ctrl.computedGrounded() || !!closeSupport);
     if (ground) {
       if (!wasGround) land = 0.14;
       used = false;
@@ -1230,7 +1330,9 @@ async function boot() {
               : "X — отдых";
     if (low && !resting && Math.abs(prev.x - 8.75) < 1.15 && prev.z < -5.5)
       hint.textContent = "C — встать · X — отдых";
-    if (resting) hint.textContent = "X или движение — встать";
+    if (low && !resting)
+      hint.textContent = "Ctrl + A / D — перекат · C — сменить позу";
+    if (resting) hint.textContent = "WASD — ползти · X — встать";
     if (brace) hint.textContent = "H + W — толкать";
     hint.hidden = !hint.textContent;
     lines.visible = ui("debug").checked;
