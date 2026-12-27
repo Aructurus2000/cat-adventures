@@ -191,6 +191,17 @@ try {
     checks.stable =
       props[9].b.translation().y > 0.93 &&
       props.every((p) => Math.abs(p.b.linvel().y) < 0.1);
+    start(2.4, 6.29);
+    const toy = props.at(-2);
+    press("KeyF");
+    ticks(13);
+    checks.pendulum = toy.b.translation().z < 5.32;
+    const { x, y, z } = toy.b.translation();
+    checks.anchor =
+      Math.abs(Math.hypot(x - 2.4, y - 1.64, z - 5.6) - 1.2) < 0.035;
+    reset();
+    ticks(10);
+    checks.toyReset = toy.start.distanceTo(toy.b.translation()) < 0.01;
     return checks;
   });
   await page.mouse.move(500, 300);
@@ -205,6 +216,63 @@ try {
   await page.waitForFunction(() => window.lab.view().boom < 1.5, null, {
     timeout: 3000,
   });
+
+  await page.keyboard.press("r");
+  await page.locator("#bones").check();
+  await page.waitForFunction(() => window.lab.view().boom < 2);
+  const verify = () =>
+    page.evaluate(() => {
+      const { rig } = window.lab;
+      rig.root.updateWorldMatrix(true, true);
+      return rig.legs.map(({ upper, lower, ankle, foot, a, b, c, front }) => {
+        const position = (j) => j.getWorldPosition(j.position.clone());
+        const lengths = [
+          position(upper).distanceTo(position(lower)) - a,
+          position(lower).distanceTo(position(ankle)) - b,
+          position(ankle).distanceTo(position(foot)) - c,
+        ];
+        if (
+          !lengths.every((n) => Math.abs(n) < 1e-5) ||
+          lower.rotation.x * (front ? 1 : -1) <= 0
+        )
+          throw Error("Invalid joint");
+        return [lower.rotation.x, position(foot).y];
+      });
+    });
+  const idle = await verify();
+  assert(idle.every(([, y]) => y > 0.02 && y < 0.085));
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.lab.mode() === "взлёт");
+  const flight = await verify();
+  assert(flight.some(([angle], i) => Math.abs(angle - idle[i][0]) > 0.04));
+  await page.keyboard.press("r");
+  const rates = await page.evaluate(() => {
+    const { rig } = window.lab;
+    return [30, 60, 120].map((rate) => {
+      rig.reset();
+      for (let i = 0; i < rate; i++)
+        rig.pose(
+          1 / rate,
+          (10 * (i + 1)) / rate,
+          2.5,
+          true,
+          false,
+          false,
+          0,
+          0,
+          0,
+          0,
+          0,
+          true,
+        );
+      return rig.legs.map((l) => l.lower.rotation.x);
+    });
+  });
+  assert(
+    rates.every((row) =>
+      row.every((angle, i) => Math.abs(angle - rates[0][i]) < 1e-5),
+    ),
+  );
   console.log(await page.evaluate(() => window.lab.view()), result);
   assert(Object.values(result).every(Boolean));
 } finally {
