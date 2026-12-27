@@ -86,9 +86,23 @@ export function playground(
     );
   const near = (p: R.Vector, x: number, z: number, r: number) =>
     p.y < 0.46 && Math.hypot(p.x - x, p.z - z) < r;
-  const warm = (p: R.Vector) => near(p, -2, 4.75, 0.81);
+  let mintReady = 0;
+  const mint = new T.Group();
+  mint.position.set(0, 0, 7.2);
+  scene.add(mint);
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2 * Math.PI / 7;
+    const leaf = piece(mint, i % 2 ? 0x71ce59 : 0x38975d,
+      Math.sin(a) * 0.14, 0.066, Math.cos(a) * 0.14, 0.16, 0.09, 0.34);
+    leaf.rotation.set(-0.32, a, 0, "YXZ");
+  }
+  const byMint = (p: R.Vector) => near(p, mint.position.x, mint.position.z, 0.55);
+  const curious = (p: R.Vector) => t >= mintReady && byMint(p) &&
+    caught < 0 && aimed < 0 && !station.carrying && !station.busy;
+  const warm = (p: R.Vector) => near(p, -2, 4.75, 0.69) ||
+    (glow.visible && near(p, glow.position.x, glow.position.z, 0.81));
   piece(scene, 0xff953a, -2, 0.016, 4.75, 2, 0.042, 2);
-  piece(
+  const ring = piece(
     scene,
     0xffdb67,
     -2,
@@ -98,7 +112,11 @@ export function playground(
     1,
     1,
     new T.TorusGeometry(0.84, 0.04, 6, 28),
-  ).rotation.x = Math.PI / 2;
+  );
+  const glow = new T.Mesh(new T.CircleGeometry(0.84, 32),
+    new T.MeshBasicMaterial({ color: 0xffdf82, transparent: true, opacity: 0.36, depthWrite: false }));
+  glow.rotation.x = ring.rotation.x = Math.PI / 2;
+  scene.add(glow);
   const station = care(scene, world, col, prop, props, impact);
   const mouse = new T.Group();
   scene.add(mouse);
@@ -514,6 +532,7 @@ export function playground(
     return peak / b.mass();
   }
   function reset() {
+    mintReady = 0;
     station.reset();
     release();
     cooldown = runUntil = pinUntil = beat = 0;
@@ -576,6 +595,13 @@ export function playground(
     reset,
     tick,
     warm,
+    curious,
+    smell() { mintReady = t + 75; },
+    sunshine(rain: boolean) {
+      glow.visible = ring.visible = !rain;
+      glow.position.set(-2 + 0.54 * Math.sin(t * 0.13), 0.045, 4.75 + 2.45 * Math.sin(t * 0.078));
+      ring.position.copy(glow.position);
+    },
     sheltered: (p: R.Vector) => near(p, 8.4, 7.5, 0.59),
     interact,
     station,
@@ -625,6 +651,7 @@ export function playground(
       const i = nearby(p);
       if (i >= 0)
         return names[i] + (hidden ? " · E из засады" : " · E поймать");
+      if (byMint(p)) return t < mintReady ? "Мята · интерес угас" : "Мята · замри на 3 секунды";
       const help = station.hint(p, f);
       if (help) return help;
       if (warm(p)) return "Тепло · остановись на 3 секунды";
