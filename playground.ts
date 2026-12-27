@@ -129,36 +129,213 @@ export function playground(
       col,
     );
   }
+  const frog = new T.Group(),
+    fly = new T.Group();
+  scene.add(frog, fly);
+  piece(frog, 0x77bc42, 0, 0, 0, 0.28, 0.19, 0.31);
+  piece(fly, 0x332654, 0, 0, 0, 0.04, 0.048, 0.21);
+  const wings = [-1, 1].map((s) => {
+    piece(frog, 0xaeec60, s * 0.097, 0.07, -0.088, 0.11, 0.11, 0.12);
+    piece(frog, 0x1b2729, s * 0.097, 0.079, -0.136, 0.056, 0.063, 0.043);
+    piece(frog, 0x539642, s * 0.124, -0.042, 0.066, 0.1, 0.1, 0.23);
+    const wing = new T.Group();
+    fly.add(wing);
+    piece(wing, 0xf39222, s * 0.106, 0, -0.04, 0.22, 0.027, 0.22);
+    piece(wing, 0x7f51af, s * 0.087, 0, 0.07, 0.165, 0.028, 0.14);
+    return wing;
+  });
+  // A low refuge with an open entrance on the south side.
+  for (const s of [-1, 1])
+    block(2.8 + s * 0.4, 0.22, -8, 0.09, 0.44, 1.15, 0x8c603e);
+  block(2.8, 0.46, -8, 0.9, 0.09, 1.15, 0xb58d62);
+  const refuge = new V(2.8, 0.116, -8.1);
+  const animals = [mouse, frog, fly],
+    names = ["мышка", "лягушка", "бабочка"];
+  const delta = new V(),
+    next = new V(),
+    hopFrom = new V(),
+    hopTo = new V();
+  const flowers = [
+    new V(8.4, 0.19, 7.5),
+    new V(8.4, 0.12, 5.35),
+    new V(6.75, 0.12, 6.1),
+  ];
+  let perch = 0,
+    flight = 0,
+    hop = 0,
+    wait = 0,
+    rest = 0,
+    freeze = 0,
+    shelter = 0,
+    escape = 0;
+  let caught = -1,
+    aimed = -1,
+    wind = 0,
+    hidden = false;
+  function open(a: T.Vector3, b: T.Vector3) {
+    const d = delta.subVectors(b, a).length();
+    return d < 0.0001 || clear(a, delta.normalize(), d);
+  }
+  function moveSmall(a: T.Vector3, b: T.Vector3) {
+    if (!open(a, b)) return false;
+    a.copy(b);
+    return true;
+  }
+  function wildlife(p: T.Vector3, dt: number) {
+    const a = frog.position;
+    wait -= dt;
+    if (caught !== 1) {
+      if (hop > 0) {
+        hop = Math.min(1, hop + dt / 0.46);
+        next.lerpVectors(hopFrom, hopTo, hop);
+        next.y += 1.28 * hop * (1 - hop);
+        if (!moveSmall(a, next) || hop === 1) {
+          hop = 0;
+          wait = 0.85;
+        }
+      } else if (a.y > 0.112) {
+        moveSmall(a, next.copy(a).setY(Math.max(0.112, a.y - dt * 2)));
+      } else if (wait <= 0) {
+        const danger = !hidden && a.distanceTo(p) < 1.42 && open(a, p);
+        const theta = danger ? Math.atan2(a.x - p.x, a.z - p.z) : t * 2;
+        hopFrom.copy(a);
+        hopTo.set(
+          T.MathUtils.clamp(a.x + Math.sin(theta) * 0.86, 0.55, 2.9),
+          0.112,
+          T.MathUtils.clamp(a.z + Math.cos(theta) * 0.86, 2.85, 4.45),
+        );
+        if (a.distanceTo(hopTo) > 0.24 && open(a, hopTo)) {
+          hop = 0.001;
+          frog.rotation.y = theta + Math.PI;
+        } else wait = 0.42;
+      }
+      frog.scale.y = hop ? 1.14 : wait < 0.22 ? 0.74 : 1;
+    }
+    if (caught !== 2) {
+      rest -= dt;
+      if (rest <= 0) {
+        flight = Math.min(1, flight + dt * 0.4);
+        const goal = (perch + 1) % flowers.length;
+        next.lerpVectors(flowers[perch], flowers[goal], flight);
+        next.y += 1.23 * Math.sin(Math.PI * flight);
+        if (moveSmall(fly.position, next)) {
+          if (flight === 1) {
+            flight = 0;
+            perch = goal;
+            rest = 2.7;
+          }
+        } else {
+          flight = Math.max(0, flight - dt * 0.4);
+          rest = 0.15;
+        }
+      }
+    }
+    wings.forEach(
+      (wing, i) =>
+        (wing.rotation.z =
+          (i ? 1 : -1) *
+          (0.68 + Math.sin(t * (flight ? 31 : 4)) * (flight ? 0.64 : 0.21))),
+    );
+  }
+  function reachable(p: T.Vector3, i: number, r: number) {
+    const a = animals[i].position;
+    return (
+      a.distanceTo(p) < r &&
+      a.y < p.y + 0.3 &&
+      (i !== 1 || !hop) &&
+      (i !== 2 || !flight) &&
+      open(p, a)
+    );
+  }
+  function nearby(p: T.Vector3) {
+    return animals.findIndex((_, i) => reachable(p, i, hidden ? 1.28 : 0.83));
+  }
+  function release() {
+    if (caught === 0) turn += Math.PI;
+    caught = aimed = -1;
+    wind = 0;
+    wait = 0;
+    rest = 0.05;
+    held = false;
+  }
+  function capture(i: number) {
+    caught = i;
+    held = i === 0;
+    escape = t + 2.65;
+    aimed = -1;
+    wind = 0;
+  }
   function catchable(p: T.Vector3) {
-    if (!near(p, mouse.position.x, mouse.position.z, 0.78)) return false;
-    dir.subVectors(mouse.position, p);
-    return clear(p, dir.normalize(), p.distanceTo(mouse.position));
+    return caught < 0 && aimed < 0 && reachable(p, 0, 0.68);
+  }
+  function hunt(p: T.Vector3, f: T.Vector3) {
+    if (station.carrying) return false;
+    if (caught >= 0) {
+      release();
+      return true;
+    }
+    const i = nearby(p);
+    if (i < 0) return false;
+    aimed = i;
+    wind = hidden ? 0.56 : 0.39;
+    f.subVectors(animals[i].position, p).setY(0).normalize();
+    return true;
   }
   function interact(p: T.Vector3, f: T.Vector3) {
-    if (station.carrying) return station.interact(p, f);
-    if (held) {
-      held = false;
-      turn = 0;
-      return true;
+    return hunt(p, f) || station.interact(p, f);
+  }
+  function pounce(p: T.Vector3, f: T.Vector3, v: T.Vector3, dt: number) {
+    if (aimed < 0) return;
+    const a = animals[aimed].position;
+    wind -= dt;
+    if (!open(p, a) || p.distanceTo(a) > 1.55) {
+      aimed = -1;
+      wind = 0;
+      return;
     }
-    if (catchable(p)) {
-      held = true;
-      return true;
+    f.subVectors(a, p).setY(0).normalize();
+    v.setScalar(0);
+    if (wind < 0.23 && p.distanceTo(a) > 0.48) v.copy(f).multiplyScalar(3.55);
+    if (wind <= 0) {
+      if (reachable(p, aimed, 0.64)) capture(aimed);
+      else {
+        aimed = -1;
+        wind = 0;
+      }
     }
-    return station.interact(p, f);
   }
   function chase(p: T.Vector3, dt: number) {
     const a = mouse.position;
     if (held) {
       mouse.scale.setScalar(0.78);
       tail.rotation.y = 0.5 * Math.sin(14 * t);
-      if (p.distanceTo(a) > 1.06) held = false;
+
       return;
     }
     mouse.scale.setScalar(1);
-    const flee = a.distanceTo(p) < 2.4;
+    const flee = a.distanceTo(p) < (hidden ? 0.48 : 2.4) && open(a, p);
+    if (shelter > t) {
+      mouse.rotation.y += dt * 2;
+      return;
+    }
+    if (t < freeze && !flee) {
+      mouse.rotation.y += dt * Math.sin(t * 6);
+      return;
+    }
+    if (!flee && Math.sin(t * 1.42) > 0.998) freeze = t + 0.72;
+    if (flee && a.distanceTo(refuge) < 0.22) {
+      shelter = t + 1.5;
+      return;
+    }
     if (flee) turn = Math.atan2(p.x - a.x, p.z - a.z);
-    else turn += dt * 1.5 * Math.sin(2 * t);
+    if (
+      flee &&
+      a.distanceTo(refuge) < 3.6 &&
+      open(a, refuge) &&
+      p.distanceTo(refuge) > a.distanceTo(refuge)
+    )
+      turn = Math.atan2(a.x - refuge.x, a.z - refuge.z);
+    else if (!flee) turn += dt * 1.5 * Math.sin(2 * t);
     const step = dt * (flee ? 1.63 : 0.62);
     for (const angle of [turn, turn + 1.3, turn - 1.3, turn + Math.PI]) {
       dir.set(-Math.sin(angle), 0, -Math.cos(angle));
@@ -169,7 +346,10 @@ export function playground(
       )
         continue;
       a.addScaledVector(dir, step);
-      mouse.rotation.y = turn = angle;
+      turn = angle;
+      const diff = turn - mouse.rotation.y;
+      mouse.rotation.y +=
+        Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-13 * dt));
       break;
     }
     tail.rotation.y = 0.35 * Math.sin(18 * t);
@@ -245,6 +425,13 @@ export function playground(
   }
   function reset() {
     station.reset();
+    release();
+    perch = flight = hop = freeze = shelter = 0;
+    wait = 1.8;
+    rest = 3;
+    hidden = false;
+    frog.position.set(1.5, 0.112, 3.32);
+    fly.position.copy(flowers[0]);
     held = false;
     t = turn = life = 0;
     mouse.position.set(0, 0.116, -6.5);
@@ -256,9 +443,12 @@ export function playground(
     for (const m of bits) m.visible = false;
   }
   reset();
-  function tick(p: T.Vector3, dt: number) {
+  function tick(p: T.Vector3, dt: number, still: boolean) {
     t += dt;
+    hidden = still;
+    if (caught >= 0 && (t > escape || !reachable(p, caught, 0.85))) release();
     chase(p, dt);
+    wildlife(p, dt);
     if (ceramic.visible && !cup.isSleeping() && impact(cup) > 2.08) {
       origin.copy(cup.translation());
       cup.setEnabled(false);
@@ -296,18 +486,32 @@ export function playground(
     mouseHeld: () => held,
     catchMouse(p: T.Vector3) {
       if (!catchable(p)) return false;
-      held = true;
+      capture(0);
       return true;
     },
     freeMouse() {
-      held = false;
-      turn += Math.PI;
+      if (held) release();
     },
-    cancel: station.cancel,
+    hunt,
+    pounce,
+    get reach() {
+      return caught >= 0 ? 1 : aimed >= 0 ? Math.max(0, 1 - wind / 0.21) : 0;
+    },
+    get ready() {
+      return aimed >= 0 && wind > 0.21 ? 1 : 0;
+    },
+    cancel() {
+      station.cancel();
+      aimed = -1;
+      wind = 0;
+    },
     hint(p: T.Vector3, f: T.Vector3) {
       if (station.carrying) return station.hint(p, f);
-      if (held) return "Мышка поймана · E отпустить";
-      if (catchable(p)) return "E поймать мышку";
+      if (caught >= 0) return names[caught] + " · E отпустить";
+      if (aimed >= 0) return "Бросок";
+      const i = nearby(p);
+      if (i >= 0)
+        return names[i] + (hidden ? " · E из засады" : " · E поймать");
       const help = station.hint(p, f);
       if (help) return help;
       if (warm(p)) return "Тепло · остановись на 3 секунды";
