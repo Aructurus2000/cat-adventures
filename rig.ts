@@ -31,8 +31,10 @@ function part(
 }
 export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
   const root = joint(cat, "spine"),
-    hips = joint(root, "pelvis", 0, 0, 0.185),
-    chest = joint(root, "chest", 0, 0, -0.185);
+    lumbar = joint(root, "lumbar", 0, 0, 0.07),
+    thorax = joint(root, "thoracic", 0, 0, -0.07),
+    hips = joint(lumbar, "pelvis", 0, 0, 0.115),
+    chest = joint(thorax, "chest", 0, 0, -0.115);
   part(root, fur, 0.025, 0, 0.27, 0.245, 0.59);
   part(hips, fur, 0.01, 0, 0.29, 0.27, 0.28);
   part(chest, fur, 0.015, 0, 0.29, 0.27, 0.29);
@@ -42,37 +44,45 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
   part(head, fur, 0, 0, 0.345, 0.29, 0.294);
   part(head, cream, -0.045, -0.115, 0.18, 0.105, 0.09);
   part(head, dark, -0.022, -0.159, 0.048, 0.033, 0.028);
+  const jaw = joint(head, "jaw", 0, -0.075, -0.07),
+    ears: T.Bone[] = [],
+    eyes: T.Bone[] = [];
+  part(jaw, cream, -0.011, -0.045, 0.122, 0.053, 0.086);
   for (const side of [-1, 1]) {
+    const ear = joint(head, "ear", side * 0.102, 0.085),
+      eye = joint(head, "eye", side * 0.076, 0.02, -0.104);
+    ears.push(ear);
+    eyes.push(eye);
     part(
-      head,
+      ear,
       fur,
-      0.14,
+      0.055,
       0,
       0.134,
       0.17,
       0.11,
-      side * 0.102,
+      0,
       new T.ConeGeometry(0.5, 1, 4),
     );
-    part(head, 0x212535, 0.02, -0.126, 0.04, 0.063, 0.027, side * 0.076);
+    part(eye, 0x212535, 0, -0.022, 0.04, 0.063, 0.027);
   }
   const tail: T.Bone[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 7; i++) {
     const b = joint(
       tail.at(-1) ?? hips,
       "tail" + i,
       0,
       i ? 0 : 0.045,
-      i ? 0.125 : 0.095,
+      i ? 0.072 : 0.095,
     );
     part(
       b,
-      i === 3 ? cream : i === 2 ? dark : fur,
+      i === 6 ? cream : i === 5 ? dark : fur,
       0,
-      0.065,
+      0.036,
       0.071,
       0.071,
-      0.17,
+      0.112,
     );
     tail.push(b);
   }
@@ -82,10 +92,12 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     const a = front ? 0.175 : 0.17,
       b = front ? 0.19 : 0.16,
       c = front ? 0.035 : 0.105;
+    const blade = front ? joint(chest, "scapula", side * 0.121, 0.084) : null;
     const upper = joint(
-      front ? chest : hips,
+      blade ?? hips,
       front ? "shoulder" : "hip",
-      side * 0.121,
+      front ? 0 : side * 0.121,
+      front ? -0.084 : 0,
     );
     const lower = joint(upper, front ? "elbow" : "knee", 0, -a);
     const ankle = joint(lower, front ? "wrist" : "hock", 0, -b);
@@ -93,8 +105,23 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     part(upper, fur, -a / 2, 0, 0.108, a + 0.06, 0.116);
     part(lower, dark, -b / 2, 0, 0.075, b + 0.05, 0.078);
     part(ankle, fur, -c / 2, 0, 0.071, c + 0.042, 0.069);
-    part(foot, cream, 0, -0.018, 0.091, 0.066, 0.128);
-    return { upper, lower, ankle, foot, a, b, c, front, side, floor: 0 };
+    part(foot, cream, 0, -0.006, 0.091, 0.066, 0.098);
+    const digits = joint(foot, "digits", 0, 0, -0.037);
+    part(digits, cream, 0, -0.022, 0.084, 0.053, 0.062);
+    return {
+      blade,
+      digits,
+      upper,
+      lower,
+      ankle,
+      foot,
+      a,
+      b,
+      c,
+      front,
+      side,
+      floor: 0,
+    };
   });
   const helper = new T.SkeletonHelper(root);
   helper.renderOrder = 12;
@@ -112,9 +139,16 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
   function reset() {
     clock = probe = roll = 0;
     for (const l of legs) l.floor = 0;
-    tail.forEach((b) => b.rotation.set(0, 0, 0));
+    helper.bones.forEach((b) => b.rotation.set(0, 0, 0));
+    controls.gazeYaw =
+      controls.turn =
+      controls.charge =
+      controls.lean =
+      controls.brace =
+        0;
   }
   const controls = {
+    gazeYaw: 0,
     charge: 0,
     side: 1,
     brace: 0,
@@ -166,17 +200,36 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       (ground
         ? roll - controls.turn * 0.038 - root.rotation.z
         : -root.rotation.z) * damp;
+    const arch = clamp(
+      crouch * 2.2 + (hang ? 0.18 : climb ? 0.08 : 0) + controls.lean * 0.5,
+      -0.13,
+      0.24,
+    );
+    lumbar.rotation.x += (arch - lumbar.rotation.x) * damp;
+    thorax.rotation.x += (-arch * 0.78 - thorax.rotation.x) * damp;
     chest.rotation.y = 0.065 * move * Math.sin(phase);
     hips.rotation.y = -chest.rotation.y;
     neck.rotation.x = -root.rotation.x * 0.53;
-    head.rotation.y = controls.turn * 0.065;
+    head.rotation.y +=
+      (controls.turn * 0.05 - chest.rotation.y - head.rotation.y) * damp;
+    eyes.forEach((eye, i) => {
+      eye.rotation.y += (controls.turn * 0.015 - eye.rotation.y) * damp;
+      const ear = ears[i];
+      ear.rotation.x += ((grip ? 0.22 : -crouch * 3) - ear.rotation.x) * damp;
+      ear.rotation.z +=
+        ((i ? -0.2 : 0.2) + controls.turn * 0.16 - ear.rotation.z) * damp;
+    });
+    controls.gazeYaw = head.rotation.y + eyes[0].rotation.y + chest.rotation.y;
+    jaw.rotation.x += ((speed > 3 || grip ? -0.24 : 0) - jaw.rotation.x) * damp;
     head.rotation.x = 0.03 * Math.sin(clock * 2);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < tail.length; i++) {
       const t = tail[i],
-        k = 1 - Math.exp(-dt * (14 - i * 2));
-      t.rotation.x += ((i ? -0.11 : ground ? -0.54 : 0.34) - t.rotation.x) * k;
+        k = 1 - Math.exp(-dt * (18 - i * 1.5));
+      t.rotation.x += ((i ? -0.06 : ground ? -0.54 : 0.34) - t.rotation.x) * k;
       t.rotation.y +=
-        ((i ? tail[i - 1].rotation.y * 0.83 : 0.29 * Math.sin(clock * 2.7)) -
+        ((i
+          ? tail[i - 1].rotation.y * 0.83
+          : 0.18 * Math.sin(clock * 2.7) - controls.turn * 0.14) -
           t.rotation.y) *
         k;
     }
@@ -193,10 +246,26 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       let z =
         (front ? -0.028 : 0.025) + stride * (1 - 4 * Math.abs(cycle - 0.5));
       let y = -root.position.y + 0.026 + swing * move * 0.092;
+      if (l.blade)
+        l.blade.rotation.x = controls.brace
+          ? 0.38
+          : grip
+            ? 0.32 * Math.sin(phase * 2 - l.side * 1.57)
+            : move * 0.31 * Math.sin(phase) * l.side;
+      l.digits.rotation.x +=
+        ((grip ||
+        (front && (controls.brace || (paw > 0 && controls.side === l.side)))
+          ? -0.64
+          : swing * move * 0.28) -
+          l.digits.rotation.x) *
+        damp;
       if (ground) {
+        const parent = upper.parent!;
+        point.copy(upper.position);
+        point.z += z;
+        parent.localToWorld(point);
+        const targetY = cat.position.y + 0.026 + swing * move * 0.092;
         if (sample) {
-          point.set(0, 0, z);
-          upper.localToWorld(point);
           point.y = cat.position.y + 0.39;
           const hit = world.castRay(
             new R.Ray(point, down),
@@ -209,10 +278,10 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           l.floor = hit ? clamp(0.39 - hit.toi, -0.11, 0.16) : 0;
         }
         bank += l.side * l.floor;
-        y +=
-          l.floor +
-          Math.sin(root.rotation.x) * (upper.parent!.position.z + z) -
-          l.side * 0.121 * root.rotation.z;
+        point.y = targetY + l.floor;
+        parent.worldToLocal(point).sub(upper.position);
+        y = point.y;
+        z = point.z;
       } else if (grip) {
         const step = climb
           ? 0.093 * Math.sin(phase * 2 + i * Math.PI + (i > 1 ? Math.PI : 0))
@@ -251,7 +320,11 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       lower.rotation.x =
         -pole * Math.acos(clamp((d * d - a * a - b * b) / (2 * a * b), -1, 1));
       ankle.rotation.x = toe - upper.rotation.x - lower.rotation.x;
-      foot.rotation.x = -toe - root.rotation.x;
+      foot.rotation.x =
+        -toe -
+        root.rotation.x -
+        (front ? thorax.rotation.x : lumbar.rotation.x) -
+        (l.blade?.rotation.x ?? 0);
     });
     roll = clamp(bank / 0.484, -0.16, 0.16);
   }

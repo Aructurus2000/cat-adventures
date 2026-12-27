@@ -77,3 +77,5 @@ piece at the front of the shelf. Behind and left of spawn, face the wide
 brown crate. Tap H to shove or hold H and W to lean in and push. Only this
 crate supports the two-paw stance. Ground steering uses a bounded velocity
 change independent of the collision solver.
+
+The 41-bone rig uses lumbar and thoracic flexion, sliding shoulder arcs, articulated toes, ears, jaw, paired eye pivots and a seven-link tail. The Bones toggle reveals the hierarchy. Ground probes and two-link IK place the feet without adding rigid bodies.

@@ -988,7 +988,7 @@ async function boot() {
       desiredPitch = 0.5;
     }
     yaw +=
-      (motor.heading + motor.turn * 0.065 + orbit - yaw) *
+      (motor.heading + rig.gazeYaw + orbit - yaw) *
       (1 - Math.exp(-16 * seconds));
     pitch += (desiredPitch - pitch) * blend;
     const anchor = cat.position.clone().add(new V(0, 0.54, 0));

@@ -436,6 +436,65 @@ try {
     );
     await page.waitForTimeout(250);
   }
+  const anatomy = await page.evaluate(() => {
+    const { rig } = window.lab;
+    const bones = [];
+    rig.root.traverse((b) => {
+      if (b.isBone) bones.push(b);
+    });
+    const lengths = bones.map((b) => b.position.length());
+    const bone = (name) => rig.root.getObjectByName(name);
+    const checks = { count: bones.length === 41, finite: true, lengths: true };
+    const animate = (ground, climb = false, hang = false, paw = 0) => {
+      for (let i = 0; i < 15; i++) {
+        rig.pose(1 / 60, 1.4, 2, ground, climb, hang, 4, 0.13, 0, paw, 0, true);
+        rig.root.updateWorldMatrix(true, true);
+        checks.finite &&= bones.every((b) =>
+          b.matrixWorld.elements.every(Number.isFinite),
+        );
+        checks.lengths &&= bones
+          .slice(1)
+          .every(
+            (b, j) => Math.abs(b.position.length() - lengths[j + 1]) < 1e-6,
+          );
+      }
+    };
+    rig.reset();
+    const [left, , right] = rig.legs;
+    animate(true);
+    checks.stride = left.blade.rotation.x * right.blade.rotation.x < 0;
+    rig.charge = 1;
+    animate(true);
+    checks.arch =
+      bone("lumbar").rotation.x > 0.15 && bone("thoracic").rotation.x < -0.1;
+    rig.charge = 0;
+    rig.turn = 1;
+    animate(false);
+    checks.flight =
+      rig.gazeYaw > 0.04 &&
+      Math.abs(bone("lumbar").rotation.x) < 0.01 &&
+      Math.abs(bone("tail6").rotation.y) > 0.001;
+    animate(false, false, true);
+    checks.grip = left.digits.rotation.x < -0.5;
+    animate(false, true);
+    checks.climb = left.blade.rotation.x * right.blade.rotation.x < 0;
+    for (const side of [-1, 1]) {
+      rig.side = side;
+      animate(true, false, false, 0.155);
+      checks["paw" + side] =
+        (left.digits.rotation.x - right.digits.rotation.x) * side > 0.4;
+    }
+    rig.brace = 0.12;
+    animate(true);
+    checks.brace = [left, right].every(
+      (l) => l.blade.rotation.x > 0.3 && l.digits.rotation.x < -0.5,
+    );
+    window.lab.reset();
+    checks.reset = bones.every((b) => b.quaternion.w === 1);
+    return { checks, count: bones.length };
+  });
+  console.log(anatomy);
+  assert(Object.values(anatomy.checks).every(Boolean));
   console.log(
     Object.keys(result.checks).length,
     JSON.stringify(result.metrics),
