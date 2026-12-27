@@ -76,3 +76,17 @@ crate supports the two-paw stance. Ground steering uses a bounded velocity
 change independent of the collision solver.
 
 The 41-bone rig uses lumbar and thoracic flexion, sliding shoulder arcs, articulated toes, ears, jaw, paired eye pivots and a seven-link tail. The Bones toggle reveals the hierarchy. Ground probes and two-link IK place the feet without adding rigid bodies.
+
+## Agility lane
+
+On the right, sprint toward the yellow hurdle. Release Space with a direction
+to launch. Hold longer for height and range. Release movement after takeoff
+to coast, or steer gently in the air. Space alone jumps vertically.
+
+Tap Q to roll along WASD or forward by default. Early in flight Q rotates
+the pose once without changing velocity. Late presses tuck instead. On the
+trunk Q still releases the grip. The camera stays level.
+
+Toggle C to sneak under the mint bench. The capsule shrinks from 0.68 to
+0.46 m. Exit before standing or jumping. X toggles rest, movement wakes
+the cat. Open the top-left help panel for controls and timing.

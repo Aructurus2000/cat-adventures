@@ -148,6 +148,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         0;
   }
   const controls = {
+    low: 0,
+    curl: 0,
     tuck: 0,
     gazeYaw: 0,
     charge: 0,
@@ -157,6 +159,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     turn: 0,
     support: [0.5, 0.5],
   };
+  const basePose = new T.Quaternion();
   function pose(
     dt: number,
     phase: number,
@@ -171,12 +174,15 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     pitch: number,
     debug: boolean,
   ) {
+    if (!clock) basePose.identity();
+    root.quaternion.copy(basePose);
     clock += dt;
     helper.visible = debug;
     const grip = climb || hang,
       move = Math.min(1, speed * 2),
       push = air < 0.12 && !ground && !grip;
     const crouch =
+      (controls.low === 2 ? 0.154 : controls.low ? 0.116 : 0) +
       controls.charge * 0.086 +
       land * 0.46 +
       (push ? 0.062 * Math.max(0, 1 - air / 0.075) : 0);
@@ -237,6 +243,16 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           t.rotation.y) *
         k;
     }
+    if (controls.low) {
+      neck.rotation.x = -0.67;
+      head.rotation.x = 0.58;
+      tail[0].rotation.x = 0.08;
+    }
+    if (controls.curl) {
+      neck.rotation.x = -1.38 * controls.curl;
+      tail[0].rotation.x = -2.1 * controls.curl;
+    }
+    basePose.copy(root.quaternion);
     root.updateWorldMatrix(true, true);
     const sample = ground && clock >= probe;
     if (sample) probe = clock + 0.032;
@@ -311,6 +327,11 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         upper.parent!.worldToLocal(contact).sub(upper.position);
         y = contact.y;
         z = contact.z;
+      }
+      if (controls.low === 2) z = front ? 0.065 : -0.055;
+      if (controls.curl) {
+        y += (-0.14 - y) * controls.curl;
+        z += ((front ? 0.1 : -0.1) - z) * controls.curl;
       }
       // Solve in the sagittal plane, keeping elbows caudal and knees cranial.
       const toe = front ? 0.04 : 0.53;

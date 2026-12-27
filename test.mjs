@@ -371,6 +371,102 @@ try {
     checks.small = metrics.small.z < 5.19 && metrics.small.z > 5.0;
     reset();
     ticks(20);
+    function jumpRange(code, hold, run = false, flip = false) {
+      start(0, 8);
+      press("Space");
+      ticks(hold);
+      if (run) press("ShiftLeft");
+      press(code);
+      if (run) ticks(15);
+      const a = body.translation();
+      up("Space");
+      ticks(1);
+      up(code);
+      up("ShiftLeft");
+      const ys = [];
+      for (let i = 0; i < 90 && !state(); i++) {
+        if (flip && i === 5) {
+          tap("KeyQ");
+        }
+        if (flip && i === 10) checks.spin = mode() === "переворот";
+        if (flip && i === 38) {
+          tap("KeyQ");
+          ticks(1);
+          checks.single = control().spin === 0;
+          ys.push(body.translation().y);
+          i++;
+        }
+        ticks(1);
+        ys.push(body.translation().y);
+      }
+      const b = body.translation();
+      return { d: Math.hypot(b.x - a.x, b.z - a.z), ys };
+    }
+    const short = jumpRange("KeyW", 1),
+      long = jumpRange("KeyW", 50),
+      run = jumpRange("KeyW", 50, true),
+      left = jumpRange("KeyA", 1),
+      flip = jumpRange("KeyW", 50, false, true);
+    metrics.jumps = [short.d, long.d, run.d, left.d];
+    checks.ranges =
+      short.d > 1.8 &&
+      long.d > short.d + 1 &&
+      run.d > long.d + 0.5 &&
+      left.d > 1.8;
+    checks.ballistic =
+      JSON.stringify(flip.ys) === JSON.stringify(long.ys) && flip.d === long.d;
+    for (const [k, x, z] of [
+      ["KeyW", 0, -1],
+      ["KeyS", 0, 1],
+      ["KeyA", -1, 0],
+      ["KeyD", 1, 0],
+    ]) {
+      start(0, 5);
+      press(k);
+      press("KeyQ");
+      ticks(2);
+      up(k);
+      ticks(60);
+      const b = body.translation();
+      const travel = x * b.x + z * (b.z - 5);
+      checks["roll" + k] = travel > 1.2 && travel < 1.55 && state();
+    }
+    start(-3, -1);
+    tap("KeyQ");
+    ticks(32);
+    checks.rollWall =
+      body.translation().z > -1.52 && body.translation().z < -1.4;
+    start(8.75, -3);
+    press("KeyW");
+    ticks(40);
+    checks.ceiling = body.translation().z > -3.7;
+    tap("KeyC");
+    ticks(43);
+    up("KeyW");
+    ticks(6);
+    metrics.under = body.translation();
+    checks.under = control().low && Math.abs(body.translation().z + 4.5) < 0.45;
+    tap("KeyC");
+    tap("Space");
+    ticks(8);
+    checks.noStand = control().low && state();
+    press("KeyW");
+    ticks(85);
+    up("KeyW");
+    tap("KeyC");
+    ticks(8);
+    checks.stand = !control().low && body.translation().z < -5.5;
+    tap("KeyX");
+    ticks(5);
+    checks.rest = control().resting && control().low;
+    press("KeyD");
+    ticks(5);
+    checks.wake = !control().resting && !control().low;
+    up("KeyD");
+    tap("KeyX");
+    reset();
+    ticks(12);
+    checks.postureReset = !control().low && !control().resting && state();
     return { checks, metrics };
   });
   await page.keyboard.press("r");

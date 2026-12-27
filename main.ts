@@ -100,6 +100,10 @@ async function boot() {
   const wall = block(-3, 1, -2, 2, 2, 0.4, 0xc76b59);
   block(-5, 0.3, -4, 1, 0.6, 1);
   block(-5, 0.6, -6, 1, 1.2, 1);
+  // East practice lane: hurdle, roll-out, low bench.
+  block(8.75, 0.16, 2, 2, 0.32, 0.38, 0xffba56);
+  block(8.75, 0.61, -4.5, 2.4, 0.12, 1.2, mint);
+  for (const x of [7.7, 9.8]) block(x, 0.275, -4.5, 0.16, 0.55, 1.2);
   const cat = new T.Group();
   scene.add(cat);
   const body = world.createRigidBody(
@@ -397,7 +401,56 @@ async function boot() {
     air = 0;
     jump = false;
   }
+  let low = false,
+    resting = false,
+    spin = 0,
+    rolling = false,
+    flipped = false,
+    fold = 0;
+  const normalShape = col.shape,
+    smallShape = new R.Capsule(0.01, 0.22),
+    spinDir = new V(),
+    spinAxis = new V();
+  function posture(next: boolean) {
+    if (next === low) return true;
+    const center = new V().copy(body.translation());
+    center.y += next ? -0.11 : 0.11;
+    // Restore the controller skin after settling on a support.
+    if (!next) {
+      const floor = world.castRay(
+        new R.Ray(center, new V(0, -1, 0)),
+        0.36,
+        true,
+        undefined,
+        undefined,
+        col,
+      );
+      if (floor && floor.toi > 0.32) center.y += Math.max(0, 0.35 - floor.toi);
+    }
+    if (
+      !next &&
+      world.intersectionWithShape(
+        center,
+        new T.Quaternion(),
+        normalShape,
+        undefined,
+        undefined,
+        col,
+      )
+    )
+      return false;
+    low = next;
+    col.setShape(low ? smallShape : normalShape);
+    body.setTranslation(center, true);
+    body.setNextKinematicTranslation(center);
+    prev.copy(center);
+    return true;
+  }
   function mode() {
+    if (spin > 0) return rolling ? "перекат" : "переворот";
+    if (resting) return "отдых";
+    if (low) return "крадётся";
+    if (fold > 0) return "группировка";
     if (transfer && grabbing && route.length > 28) return "хват";
     if (transfer && route.length) return "переход";
     if (brace) return "упор";
@@ -422,6 +475,10 @@ async function boot() {
         : "падение";
   }
   function reset() {
+    low = resting = rolling = flipped = false;
+    spin = fold = 0;
+    col.setShape(normalShape);
+
     motor = new Motor();
     power = brace = blocked = 0;
     charge = branch = -1;
@@ -475,13 +532,32 @@ async function boot() {
     if (keys.has(code)) return;
     keys.add(code);
     if (code === "KeyR") reset();
+    if (rolling) return;
+    if (
+      ground &&
+      !route.length &&
+      charge < 0 &&
+      (code === "KeyC" || code === "KeyX")
+    ) {
+      const lie = code === "KeyX" && !resting;
+      posture(lie || (code === "KeyC" && !low));
+      resting = lie;
+      brace = 0;
+      motor.velocity.setScalar(0);
+      return;
+    }
+    if (code === "Space" && low) {
+      resting = false;
+      if (!posture(false)) return;
+    }
+    if (low) return;
     if (code === "Space") {
       brace = 0;
       braceTap = false;
       if (climbing || wallNormal) jump = true;
       else if (ground && !route.length) charge = 0;
     }
-    if (code === "KeyQ") action = true;
+    if (code === "KeyQ" && charge < 0) action = true;
     if (code === "KeyE" && charge < 0) requested = true;
     if ((code === "KeyF" || code === "KeyG") && !paw && !brace) {
       side = code === "KeyF" ? -1 : 1;
@@ -567,6 +643,40 @@ async function boot() {
       .normalize()
       .applyAxisAngle(new V(0, 1, 0), desiredYaw);
     const aim = intent.lengthSq() ? intent : gaze;
+    if (resting && (axis || drive)) {
+      resting = false;
+      posture(false);
+    }
+    fold = Math.max(0, fold - dt);
+    if (spin > 0) {
+      spin = Math.max(0, spin - dt);
+      if (!spin || (rolling && !ground) || (!rolling && ground)) {
+        spin = 0;
+        rolling = false;
+      }
+    }
+    if (ground) flipped = false;
+    if (
+      action &&
+      !climbing &&
+      !route.length &&
+      !used &&
+      !spin &&
+      !low &&
+      !jump
+    ) {
+      action = false;
+      if (ground || !flipped) {
+        rolling = ground;
+        flipped = !ground;
+        spinDir.copy(aim);
+        spinAxis.set(aim.z, 0, -aim.x);
+        if (ground || vy > 3.5) spin = 0.44;
+        else fold = 0.18;
+        brace = 0;
+        if (rolling) motor.velocity.setScalar(0);
+      }
+    }
     if (
       used &&
       catchPoint &&
@@ -586,7 +696,7 @@ async function boot() {
         kick.setScalar(0);
       }
     }
-    if (!used && !climbing && !route.length) {
+    if (!rolling && !used && !climbing && !route.length) {
       const ice = Math.abs(prev.x + 7.5) < 1 && Math.abs(prev.z - 4) < 4.5;
       motor.heading = desiredYaw;
       motor.update(
@@ -596,6 +706,7 @@ async function boot() {
         !!(key("ShiftLeft") || key("ShiftRight")),
         ice,
         ground,
+        low,
       );
     }
 
@@ -625,7 +736,9 @@ async function boot() {
       gaze.z < -0.94;
     if (!key("KeyW")) releaseLock = false;
     approach =
-      straight && !releaseLock && !used ? Math.min(6, approach + 1) : 0;
+      !low && !rolling && straight && !releaseLock && !used
+        ? Math.min(6, approach + 1)
+        : 0;
     if (!route.length) {
       if (
         climbing &&
@@ -638,7 +751,7 @@ async function boot() {
         if (jump) {
           rebound(new V(0, 0, 1), axis, true);
         }
-      } else if (wallNormal && (jump || action) && !used && !ground) {
+      } else if (wallNormal && jump && !used && !ground) {
         rebound(wallNormal, axis, false);
       } else if (!climbing && approach === 6 && !jump) {
         if (
@@ -698,6 +811,7 @@ async function boot() {
       !used &&
       !route.length &&
       !jump &&
+      !low &&
       intent.lengthSq() &&
       vy < 1 &&
       motor.velocity.dot(intent) > 1
@@ -722,7 +836,14 @@ async function boot() {
         }
       }
     }
-    if (!route.length && ground && !jump && (requested || scan-- <= 0)) {
+    if (
+      !low &&
+      !rolling &&
+      !route.length &&
+      ground &&
+      !jump &&
+      (requested || scan-- <= 0)
+    ) {
       let path = planner.plan(prev, aim);
       kind = "jump";
       if (
@@ -744,7 +865,8 @@ async function boot() {
       }
     }
     requested = false;
-    if (!ground || route.length || jump) ring.visible = false;
+    if (low || rolling || !ground || route.length || jump) ring.visible = false;
+    if (route.length || climbing || used) spin = 0;
     const next = route.shift();
     if (next) {
       jump = hit = ground = false;
@@ -766,7 +888,14 @@ async function boot() {
 
     dir.copy(motor.velocity);
 
-    if (!used && !transfer && (axis || drive || hit || braceTap || key("KeyH")))
+    if (rolling)
+      dir.copy(spinDir).multiplyScalar(4.9 * Math.sin((Math.PI * spin) / 0.44));
+    if (
+      !rolling &&
+      !used &&
+      !transfer &&
+      (axis || drive || hit || braceTap || key("KeyH"))
+    )
       forward.copy(hit || braceTap || key("KeyH") ? gaze : aim);
     if (used) {
       dir.copy(kick);
@@ -775,12 +904,19 @@ async function boot() {
     if (jump && ground) {
       const max = custom() ? Math.max(1, (+ui("jump").value) ** 2 / 14) : 2.05;
       const height = 0.893 + (max - 0.893) * power * power * (3 - 2 * power);
+      const run = key("ShiftLeft") || key("ShiftRight");
+      const launch = Math.max(
+        motor.velocity.dot(intent),
+        (run ? 4.65 : 2.68) + power * 1.25,
+      );
+      motor.velocity.copy(intent).multiplyScalar(launch);
+      dir.copy(motor.velocity);
       vy = Math.sqrt(28 * height);
       power = 0;
       branch = -1;
     }
     brace = Math.max(0, brace - dt);
-    const holding = key("KeyH") && drive > 0;
+    const holding = !low && !rolling && key("KeyH") && drive > 0;
     if (
       (braceTap || holding || brace) &&
       ground &&
@@ -903,7 +1039,8 @@ async function boot() {
       );
     }
     const wasGround = ground;
-    ground = ctrl.computedGrounded();
+    // A lingering floor contact during takeoff must not enable a second jump.
+    ground = vy <= 0 && ctrl.computedGrounded();
     if (ground) {
       if (!wasGround) land = 0.14;
       used = false;
@@ -952,12 +1089,14 @@ async function boot() {
     cost += performance.now() - t;
     const f = acc / dt;
     cat.position.copy(prev).lerp(body.translation(), f);
-    cat.position.y -= 0.34;
+    cat.position.y -= low ? 0.23 : 0.34;
 
     const blend = 1 - Math.exp(-14 * seconds);
     const turn = Math.atan2(-forward.x, -forward.z) - cat.rotation.y;
     cat.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
     const animStart = performance.now();
+    rig.low = resting ? 2 : low ? 1 : 0;
+    rig.curl = spin ? Math.sin((Math.PI * spin) / 0.44) : fold > 0 ? 0.8 : 0;
     rig.charge = Math.max(0, charge);
     rig.side = side;
     rig.brace = brace;
@@ -1003,6 +1142,17 @@ async function boot() {
       slope,
       ui("bones").checked,
     );
+    if (spin) {
+      const localAxis = spinAxis
+        .clone()
+        .applyAxisAngle(new V(0, 1, 0), -cat.rotation.y);
+      rig.root.quaternion.premultiply(
+        new T.Quaternion().setFromAxisAngle(
+          localAxis,
+          Math.PI * 2 * (1 - spin / 0.44),
+        ),
+      );
+    }
     animationCost += performance.now() - animStart;
     for (const p of props) {
       p.mesh.position.copy(p.prev).lerp(p.b.translation(), f);
@@ -1061,6 +1211,26 @@ async function boot() {
       hint.textContent = "WASD — идти · E + направление — на ветку";
     if (climbing || wallNormal)
       hint.textContent = "A / D + Пробел — в сторону · Пробел — назад";
+    if (
+      !hint.textContent &&
+      props.some((p) => prev.distanceTo(p.b.translation()) < 1.15)
+    )
+      hint.textContent =
+        prev.distanceTo(crate.translation()) < 1.2
+          ? "H — толчок · H + W — упор"
+          : "ЛКМ / ПКМ — лапы";
+    if (Math.abs(prev.x - 8.75) < 1.15)
+      hint.textContent =
+        prev.z > 2
+          ? "Shift + W → Пробел через барьер"
+          : prev.z > -0.8
+            ? "Q — перекат"
+            : prev.z > -5.5
+              ? "C — пригнуться под скамейкой"
+              : "X — отдых";
+    if (low && !resting && Math.abs(prev.x - 8.75) < 1.15 && prev.z < -5.5)
+      hint.textContent = "C — встать · X — отдых";
+    if (resting) hint.textContent = "X или движение — встать";
     if (brace) hint.textContent = "H + W — толкать";
     hint.hidden = !hint.textContent;
     lines.visible = ui("debug").checked;
@@ -1106,6 +1276,10 @@ async function boot() {
         rig,
         control: () => ({
           paw,
+          low,
+          resting,
+          spin,
+          flipped,
           charge,
           branch,
           brace,

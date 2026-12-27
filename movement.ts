@@ -37,15 +37,21 @@ export class Motor {
     run: boolean,
     ice: boolean,
     ground: boolean,
+    slow = false,
   ) {
     const moving = axis || drive;
     const target = new V(-axis, 0, -drive)
       .normalize()
       .applyAxisAngle(new V(0, 1, 0), this.heading)
-      .multiplyScalar(run ? 5 : 2.5);
+      .multiplyScalar(slow ? 1.15 : run ? 5 : 2.5);
     this.turn += clamp(axis - this.turn, dt * 12);
+    if (!ground) {
+      this.lean = 0;
+      if (!moving) return;
+      target.setLength(Math.max(this.velocity.length(), 2.5));
+    }
     const delta = target.sub(this.velocity);
-    const rate = ground ? (ice ? (moving ? 9 : 6) : moving ? 24 : 29) : 16;
+    const rate = ground ? (ice ? (moving ? 9 : 6) : moving ? 24 : 29) : 5;
     delta.clampLength(0, rate * dt);
     this.lean = clamp(delta.dot(this.velocity) * 0.16, 0.14);
     this.velocity.add(delta);

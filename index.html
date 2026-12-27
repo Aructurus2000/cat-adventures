@@ -47,6 +47,15 @@
   <aside>
     <b>CAT ADVENTURES</b>　Полигон
     <div id="motion" style="color: #80efcf"></div>
+    <details><summary style="cursor:pointer;margin:8px 0">Управление и показатели</summary>
+    Клик — захват мыши · Esc — курсор<br>
+    Пробел — отпустить для прыжка<br>
+    Дольше держишь — выше и дальше<br>
+    E — на метку · Q в полёте — переворот<br>
+    ЛКМ / ПКМ или F / G — лапы<br>
+    H — толчок · H + W — упор<br>
+    На дереве W / S — вверх / вниз · Q — отпустить<br>
+    Справа за мячами — жёлтый барьер и скамейка
     <pre id="stats">Загрузка…</pre>
     <select id="mode">
       <option>Лёгкий · 720p</option>
@@ -65,7 +74,7 @@
       /><br />Удар　
       <input id="hit" type="range" min="1" max="6" value="3" step=".5" />
     </div>
-    <p style="margin-bottom: 0">
+    </details><p style="margin-bottom: 0">
       <label><input type="checkbox" id="debug" /> Коллайдеры</label>　<label
         ><input type="checkbox" id="bones" /> Кости</label
       >
@@ -87,8 +96,7 @@
     >E　Прыжок на метку</b
   >
   <footer>
-    Клик — обзор мышью · Esc — курсор · WASD ход · Shift бег · Пробел заряд · E прыжок ·
-    F/G лапы · H толчок · H + W упор · R сброс
+    Клик → мышь + WASD · Space прыжок · Shift бег · E на метку · Q перекат · C присесть · X лечь
   </footer>
   <script type="module" src="./main.ts"></script>
 </html>
