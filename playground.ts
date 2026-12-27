@@ -291,6 +291,18 @@ export function playground(
     warm,
     interact,
     station,
+    impact,
+    mouse: mouse.position,
+    mouseHeld: () => held,
+    catchMouse(p: T.Vector3) {
+      if (!catchable(p)) return false;
+      held = true;
+      return true;
+    },
+    freeMouse() {
+      held = false;
+      turn += Math.PI;
+    },
     cancel: station.cancel,
     hint(p: T.Vector3, f: T.Vector3) {
       if (station.carrying) return station.hint(p, f);

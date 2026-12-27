@@ -168,6 +168,12 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
   const controls = {
     low: 0,
     curl: 0,
+    look: 0,
+    alarm: 0,
+    stalk: 0,
+    sniff: 0,
+    tap: 0,
+    lick: 0,
     stretch: 0,
     drink: 0,
     knead: 0,
@@ -211,6 +217,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       push = air < 0.12 && !ground && !grip;
     const crouch =
       (controls.low === 2 ? 0.154 * controls.relax : controls.low ? 0.116 : 0) +
+      controls.stalk * 0.095 +
+      controls.sniff * 0.062 +
       controls.drink * 0.093 +
       controls.knead * 0.035 +
       controls.charge * 0.086 +
@@ -261,7 +269,11 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     // Fold the neck away from nearby geometry while the capsule slides.
     neck.rotation.x += Math.min(1.48, controls.tuck * 7);
     head.rotation.y +=
-      (controls.turn * 0.05 - chest.rotation.y - head.rotation.y) * damp;
+      (controls.look * 0.72 +
+        controls.turn * 0.05 -
+        chest.rotation.y -
+        head.rotation.y) *
+      damp;
     eyes.forEach((eye, i) => {
       const calm =
         ground && speed < 0.04 && !paw && !controls.curl && !controls.brace;
@@ -275,8 +287,14 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
             blink * blink,
             controls.knead * Math.max(0, Math.sin(clock * 4)) ** 6,
           );
-      eye.rotation.y += (controls.turn * 0.015 - eye.rotation.y) * damp;
+      eye.rotation.y +=
+        (controls.look * 0.42 + controls.turn * 0.015 - eye.rotation.y) * damp;
       const ear = ears[i];
+      ear.rotation.y +=
+        ((i ? 0.68 : 1.12) * controls.look +
+          (i ? 1 : -1) * controls.alarm * 0.52 -
+          ear.rotation.y) *
+        damp;
       ear.rotation.x += ((grip ? 0.22 : -crouch * 3) - ear.rotation.x) * damp;
       ear.rotation.z +=
         ((i ? -0.2 : 0.2) + controls.turn * 0.16 - ear.rotation.z) * damp;
@@ -288,19 +306,42 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     for (let i = 0; i < tail.length; i++) {
       const t = tail[i],
         k = 1 - Math.exp(-dt * (18 - i * 1.5));
-      t.rotation.x += ((i ? -0.06 : ground ? -0.54 : 0.34) - t.rotation.x) * k;
+      const base =
+        controls.low === 2
+          ? -0.04
+          : ground
+            ? -0.54 - 0.46 * move + 0.57 * controls.stalk
+            : 0.34;
+      t.rotation.x +=
+        ((i ? -0.055 + 0.07 * controls.stalk : base) - t.rotation.x) * k;
       t.rotation.y +=
         ((i
-          ? tail[i - 1].rotation.y * 0.83
-          : 0.18 * Math.sin(clock * 2.7) - controls.turn * 0.14) -
+          ? tail[i - 1].rotation.y * 0.83 +
+            (i >= 7 ? 0.17 * controls.stalk * Math.sin(clock * 13) : 0)
+          : 0.048 * Math.sin(clock * 1.1) +
+            controls.alarm * 0.34 * Math.sin(clock * 19) -
+            controls.turn * 0.14) -
           t.rotation.y) *
         k;
     }
     const washWave = Math.sin(clock * 8);
+    head.rotation.x -=
+      controls.sniff * (0.52 + 0.11 * Math.sin(clock * 11)) +
+      0.16 * controls.stalk -
+      0.14 * controls.alarm;
+    neck.rotation.x -= 0.45 * controls.sniff + 0.1 * controls.stalk;
+    jaw.rotation.x -=
+      controls.lick * (0.31 + 0.28 * Math.sin(clock * 17)) * damp;
+
     feelers.forEach((w, i) => {
       const sign = i < 3 ? -1 : 1;
       w.rotation.y =
-        sign * (0.25 + 0.18 * controls.wash + 0.12 * Math.sin(clock * 3 + i));
+        sign *
+        (0.25 +
+          0.38 * controls.sniff +
+          0.32 * controls.stalk +
+          0.18 * controls.wash +
+          0.12 * Math.sin(clock * 3 + i));
       w.rotation.z = sign * (((i % 3) - 1) * 0.21 + 0.09 * controls.scratch);
     });
     head.rotation.z = controls.rub * (0.34 + 0.18 * Math.sin(clock * 5));
@@ -420,6 +461,10 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       }
       if (controls.low === 2 && speed < 0.04) z = front ? 0.065 : -0.055;
       if (front) {
+        if (l.side === 1) {
+          y += controls.tap * 0.13;
+          z -= controls.tap * 0.19;
+        }
         z -= 0.2 * controls.stretch;
         if (controls.knead) {
           const lift = 0.5 + 0.5 * l.side * Math.sin(clock * 8);
