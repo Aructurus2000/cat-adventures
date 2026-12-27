@@ -683,7 +683,15 @@ try {
     null,
     { timeout: 3000 },
   );
-  await page.evaluate(() => document.exitPointerLock());
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        document.addEventListener("pointerlockchange", () => resolve(), {
+          once: true,
+        });
+        document.exitPointerLock();
+      }),
+  );
   await page.keyboard.press("r");
   await page.keyboard.down("ArrowLeft");
   await page.waitForFunction(() => window.lab.body.translation().x < -0.5);
