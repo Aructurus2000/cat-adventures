@@ -1,5 +1,5 @@
 import R from "@dimforge/rapier3d-compat";
-import { Vector3 as V } from "three";
+import { Quaternion, Vector3 as V } from "three";
 
 export const tuning = {
   reach: 2.25,
@@ -136,11 +136,15 @@ export class DynamicSupport {
   constructor(
     private body: R.RigidBody,
     private position: V,
+    private rotation: Quaternion,
   ) {
     this.origin = position.clone();
   }
   reset() {
     this.phase = 0;
+    this.rotation.identity();
+    this.body.setRotation(this.rotation, true);
+    this.body.setNextKinematicRotation(this.rotation);
     this.position.copy(this.origin);
     this.velocity.setScalar(0);
     this.body.setTranslation(this.origin, true);
@@ -149,14 +153,20 @@ export class DynamicSupport {
   step(world: R.World, cat: R.Collider, p: V, ground: boolean, dt: number) {
     const riding =
       ground &&
-      Math.abs(p.x - this.position.x) < 1.2 &&
-      Math.abs(p.z - this.position.z) < 1 &&
+      Math.abs(p.x - this.position.x) < 1.4 &&
+      Math.abs(p.z - this.position.z) < 1.4 &&
       world
         .castRay(new R.Ray(p, this.down), 0.39, true, undefined, undefined, cat)
         ?.collider.parent()?.handle === this.body.handle;
     this.phase += dt * 0.85;
     const x = this.origin.x + 1.35 * Math.sin(this.phase);
-    this.velocity.x = (x - this.position.x) / dt;
+    // Point velocity = centre velocity + angular velocity cross radius.
+    const omega = 0.42;
+    const half = this.phase / 0.85 * omega * 0.5;
+    this.rotation.set(0, Math.sin(half), 0, Math.cos(half));
+    this.body.setNextKinematicRotation(this.rotation);
+    this.velocity.x = (x - this.position.x) / dt + omega * (p.z - this.position.z);
+    this.velocity.z = -omega * (p.x - this.position.x);
     this.position.x = x;
     this.body.setNextKinematicTranslation(this.position);
     return riding ? this.velocity : undefined;

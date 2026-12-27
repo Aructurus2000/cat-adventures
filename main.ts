@@ -28,7 +28,7 @@ async function boot() {
     ui("place").after(" · ", link);
     if (guided) {
       ui("keysHelp").textContent =
-        "Space прыжок · удержать для заряда · Shift бег · E предметы";
+        "Space прыжок · удержать для заряда · Shift бег · E предметы · S+E спуск с забора и сетки";
       ui("jumpHelp").textContent =
         "Space — на метку или обычный прыжок · удержать и отпустить — свободный с зарядом · E — предметы";
     }
@@ -354,6 +354,7 @@ async function boot() {
     surfaces.set(surface.collider.handle, surface);
   }
   const frontFace = new V(0, 0, 1);
+  let descending: Grip | undefined, wetTime = 0;
   let gripLabel = "";
 
   const cadence = (v: number) =>
@@ -433,7 +434,7 @@ async function boot() {
       R.RigidBodyDesc.kinematicPositionBased().setTranslation(5.8, 0.5, -7),
     );
     world.createCollider(R.ColliderDesc.cuboid(1, 0.1, 0.9), carrier);
-    platform = new DynamicSupport(carrier, deck.position);
+    platform = new DynamicSupport(carrier, deck.position, deck.quaternion);
     shape(scene, 0x428275, -5, 4.9, -0.7, 1.9, 1.3, 1.5, ball);
   }
   const branches = roomMode
@@ -787,6 +788,8 @@ async function boot() {
     air = speed = 0;
     rig.root.rotation.set(0, 0, 0);
     grip = undefined;
+    descending = undefined;
+    wetTime = 0;
     platform?.reset();
     rig.gripHandle = null;
     approach = slope = 0;
@@ -1027,6 +1030,7 @@ async function boot() {
   function step() {
     air = ground ? 0 : air + dt;
     prev.copy(body.translation());
+    wetTime = lab?.station.wetPaws ? 8 : Math.max(0, wetTime - dt);
     const ride = platform?.step(world, col, prev, ground, dt);
     for (const p of props) {
       p.prev.copy(p.b.translation());
@@ -1109,8 +1113,9 @@ async function boot() {
     if (!rolling && !used && !climbing && !route.length) {
       const ice = Math.abs(prev.x + 7.5) < 1 && Math.abs(prev.z - 4) < 4.5;
       motor.heading = desiredYaw;
+      const traction = wetTime && ground ? 0.68 : 1;
       motor.update(
-        guided && ground && !ice && !low ? dt * 1.5 : dt,
+        dt * traction * (guided && ground && !ice && !low ? 1.5 : 1),
         -axis,
         drive,
         !!(key("ShiftLeft") || key("ShiftRight")),
@@ -1121,6 +1126,36 @@ async function boot() {
       );
     }
 
+    // Back over a registered rim only on explicit input. Sweep each segment again in transit.
+    if (descending && !route.length) {
+      grip = contact(world, col, surfaces, prev, descending.normal.clone().negate(), 0.45);
+      climbing = grip?.surface === descending.surface;
+      if (!climbing) grip = undefined;
+      descending = undefined;
+    }
+    if (!roomMode && requested && drive < 0 && ground && !low && !rolling &&
+        !route.length && !lab?.station.carrying && !lab?.station.busy) {
+      const probe = prev.clone().addScaledVector(gaze, -1.12);
+      probe.y -= 0.54;
+      const back = contact(world, col, surfaces, probe, gaze, 1.13);
+      if (back?.surface.mode === "climb" && back.surface.normal) {
+        const c = back.surface.collider;
+        const top = c.translation().y + c.halfExtents().y;
+        const end = back.point.clone().addScaledVector(back.normal, 0.35);
+        const rim = end.clone().setY(top + 0.39);
+        if (Math.abs(prev.y - top - 0.35) < 0.05 &&
+            planner.clear(prev, rim) && planner.clear(rim, end)) {
+          for (const [a,b] of [[prev,rim],[rim,end]]) {
+            const count = Math.ceil(a.distanceTo(b) / 0.055);
+            for (let i = 1; i <= count; i++) route.push(a.clone().lerp(b,i/count));
+          }
+          descending = back;
+          requested = false;
+          grabbing = true;
+          forward.copy(back.normal).negate();
+        }
+      }
+    }
     const face =
       !roomMode && !route.length && !climbing
         ? contact(world, col, surfaces, prev, gaze, 0.68)
@@ -1182,7 +1217,7 @@ async function boot() {
       const { surface, normal, point } = grip;
       rig.gripHandle = surface.collider.handle;
       forward.copy(normal).negate();
-      const dy = drive * dt * tuning.climb;
+      const dy = drive * dt * tuning.climb * (wetTime && drive > 0 ? 0.76 : 1);
       const next = prev
         .clone()
         .addScaledVector(normal, (0.35 - grip.distance) * 0.3);
@@ -1352,6 +1387,7 @@ async function boot() {
         world.step();
         return;
       }
+      descending = undefined;
       route = [];
     }
 
@@ -1505,7 +1541,7 @@ async function boot() {
     jump = hit = false;
     // Remove only the unsupported component. Gravity and intentional jumps stay active.
     if (
-      (low || (guided && !rolling && !used && vy <= 0)) &&
+      low && (roomMode || ctrlHeld()) && vy <= 0 &&
       ground &&
       !resting &&
       dir.lengthSq() > 0
@@ -1525,7 +1561,7 @@ async function boot() {
               ),
               new V(0, -1, 0),
             ),
-            guided && !low ? 0.68 : 0.54,
+            0.54,
             true,
             undefined,
             undefined,
@@ -1613,7 +1649,11 @@ async function boot() {
       );
     ground = vy <= 0 && (ctrl.computedGrounded() || !!closeSupport);
     if (ground) {
-      if (!wasGround) land = 0.14;
+      if (!wasGround) {
+        const impact = roomMode ? 0 : Math.min(1, Math.max(0, (-vy - 7) / 4));
+        land = 0.14 + impact * 0.1;
+        motor.velocity.multiplyScalar(1 - impact * 0.32);
+      }
       used = false;
       kick.setScalar(0);
     } else if (!used) {
@@ -1632,7 +1672,7 @@ async function boot() {
     if ((ground && vy < 0) || (vy > 0 && move.y < vy * dt - 0.001)) vy = 0;
     body.setNextKinematicTranslation(prev.clone().add(move));
     world.step();
-    speed = Math.hypot(move.x - (ride?.x ?? 0) * dt, move.z) / dt;
+    speed = Math.hypot(move.x - (ride?.x ?? 0) * dt, move.z - (ride?.z ?? 0) * dt) / dt;
     if (ground) time += dt * speed * cadence(speed);
   }
   const lines = new T.LineSegments(
