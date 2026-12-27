@@ -176,3 +176,17 @@ Behaviour references, independently implemented with the existing skeleton:
 [tail signals](https://www.cats.org.uk/cats-blog/why-do-cats-have-tails),
 [FelineVMA](https://catvets.com/resource/setting-up-for-success/) and
 [Procedural Animals](https://github.com/majidmanzarpour/threejs-procedural-animals/blob/main/src/species/cat/behaviour.js).
+
+### Lab motion and water
+
+Use «Действие» on clear ground to sample a context-dependent pose. The cat
+can sit with a wrapped tail, tuck its paws or curl up during a longer nap.
+Slow steps use planted foot targets and a limited body tilt. Short pursuits
+predict the target and stop when blocked. Bowl reflections use up to three
+fading normal disturbances from lapping, paw swipes and object contact.
+
+Design references (MIT, independent implementations, no imported code or assets):
+- [Procedural Animals](https://github.com/majidmanzarpour/threejs-procedural-animals/tree/c95ae49346aa8e140a924376cec6cf0073d99512/src/species/cat) — posture and gait blending
+- [Procedural Spider](https://github.com/majidmanzarpour/threejs-procedural-spider/tree/763f814a8e5b584630a70e911236544f2e5b88e3) — world-space footholds and support plane
+- [Yuka](https://github.com/Mugen87/yuka/tree/10591304811222d6856020d5de129b39ef43b58d/src/steering/behaviors) — arrival, pursuit and avoidance
+- [Cheapwater](https://github.com/mqnc/cheapwater/tree/f892228d701522fb26d8cdbcf0b360767705aedf) — combining local ripple normals

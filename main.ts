@@ -131,6 +131,7 @@ async function boot() {
   );
   const col = world.createCollider(R.ColliderDesc.capsule(0.04, 0.3), body);
   const rig = createRig(cat, world, col);
+  rig.lab = !roomMode;
   let air = 0,
     animationCost = 0,
     speed = 0;
@@ -555,7 +556,7 @@ async function boot() {
       document.hidden ||
       keys.size ||
       !ground ||
-      (speed > 0.035 && !mind?.approaching) ||
+      (speed > 0.035 && !mind?.approaching && !mind?.retreating) ||
       branch >= 0 ||
       route.length ||
       spin ||
@@ -1191,6 +1192,20 @@ async function boot() {
       !mind.startled
     )
       mind.move(prev, forward, dir, age);
+    if (
+      mind?.retreating &&
+      !paused &&
+      !document.hidden &&
+      !lab?.station.busy &&
+      !habit &&
+      ground &&
+      !low &&
+      !keys.size &&
+      !jump &&
+      !route.length &&
+      safeFloor()
+    )
+      mind.evade(prev, dir);
 
     if (rolling)
       dir
@@ -1473,6 +1488,16 @@ async function boot() {
     const animStart = performance.now();
     if (mind) {
       const m = mind.state;
+      const ease = 1 - Math.exp(-seconds * 6);
+      const nap = habit === habits[2];
+      rig.sit +=
+        ((habit === "сидит" ? 1 : habit === habits[1] ? 0.69 : 0) - rig.sit) *
+        ease;
+      rig.loaf += ((habit === "поджал лапы" ? 1 : 0) - rig.loaf) * ease;
+      rig.sleep +=
+        ((nap ? T.MathUtils.smoothstep(age, 1, 3) : 0) - rig.sleep) * ease;
+      rig.lap += ((lab?.station.lap ?? 0) - rig.lap) * blend;
+      if (nap && age > 3) m.reason = "Спит клубочком";
       rig.look +=
         ((resting || habit === habits[1] ? 0 : m.look) - rig.look) * blend;
       rig.alarm += (m.alarm - rig.alarm) * blend;
@@ -1484,7 +1509,9 @@ async function boot() {
         blend;
     }
     rig.sun +=
-      ((habit === habits[2] && lab?.warm(prev) ? 1 : 0) - rig.sun) * blend;
+      ((habit === habits[2] && age < 1.25 && lab?.warm(prev) ? 1 : 0) -
+        rig.sun) *
+      blend;
     rig.drink += ((lab?.station.eating ? 1 : 0) - rig.drink) * blend;
     rig.knead += ((lab?.station.knead ? 1 : 0) - rig.knead) * blend;
     rig.rub += ((lab?.station.rub ?? 0) - rig.rub) * blend;
