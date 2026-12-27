@@ -340,7 +340,24 @@ async function boot() {
     time = 0,
     acc = 0;
 
+  let fence: R.Collider;
+  const cadence = (v: number) =>
+    roomMode ? (v > 3 ? 10 : 13) : 13 - 3 * T.MathUtils.smoothstep(v, 2.3, 4.8);
   if (!roomMode) {
+    fence = block(-7, 0.76, -8, 3, 1.52, 1, 0x946546);
+    for (let i = -4; i <= 4; i++)
+      shape(
+        scene,
+        i % 2 ? 0xb47e52 : 0xc99460,
+        -7 + i * 0.33,
+        0.74,
+        -7.49,
+        0.288,
+        1.48,
+        0.04,
+      );
+    shape(scene, mint, -7, 1.32, -7.46, 3, 0.08, 0.05);
+    block(-7.96, 0.72, 1.18, 1.28, 1.44, 1.45, 0xab7146);
     block(-2, 0.42, 1.8, 1.5, 0.84, 1.5, mint);
 
     shelf = block(5, 0.825, 1, 2.2, 1.65, 1.6, 0x5489b4);
@@ -695,6 +712,7 @@ async function boot() {
     mind?.reset();
     quiet = age = roomChoice = 0;
     choice = -1;
+    rig.catchPose = 0;
     rig.look = rig.alarm = rig.stalk = rig.sniff = rig.tap = rig.lick = 0;
     heldOnly = false;
     sideRoll = 0;
@@ -799,6 +817,14 @@ async function boot() {
       motor.velocity.setScalar(0);
       return;
     }
+    if (
+      code === "KeyE" &&
+      ground &&
+      low &&
+      !route.length &&
+      lab?.hunt(new V().copy(body.translation()), forward)
+    )
+      return;
     if ((code === "Space" || code === "KeyE") && low) {
       if (!posture(false)) return;
       heldOnly = resting = false;
@@ -1044,6 +1070,12 @@ async function boot() {
         (c) => !!c.parent()?.isFixed(),
       )?.collider.handle === trunk.handle;
 
+    const fenceFace =
+      !roomMode &&
+      Math.abs(prev.x + 7) < 0.76 &&
+      prev.z > -7.5 &&
+      prev.z < -5.3 &&
+      prev.y < 0.55;
     const straight =
       key("KeyW") &&
       !key("KeyA") &&
@@ -1081,6 +1113,13 @@ async function boot() {
           ground = false;
           vy = 0;
           kick.setScalar(0);
+        } else if (fenceFace && prev.z < -6.84) {
+          const path = ledge(world, prev, gaze, fence, planner.clear);
+          if (path.length) {
+            route = path;
+            grabbing = true;
+            forward.copy(gaze);
+          }
         } else if (
           !roomMode &&
           Math.abs(prev.x - 5) < 0.8 &&
@@ -1110,7 +1149,7 @@ async function boot() {
       next.z += (2.74 - next.z) * 0.18;
       if (next.y >= 2.92) {
         climbing = false;
-        grabbing = false;
+        grabbing = true;
         releaseLock = true;
 
         for (let i = 1; i <= 36; i++)
@@ -1185,11 +1224,16 @@ async function boot() {
       if (
         !roomMode &&
         !path.length &&
-        Math.abs(prev.x - 5) < 3 &&
-        prev.z > 1.8 &&
-        prev.z < 4.2
+        (fenceFace ||
+          (Math.abs(prev.x - 5) < 3 && prev.z > 1.8 && prev.z < 4.2))
       ) {
-        path = ledge(world, prev, gaze, shelf, planner.clear);
+        path = ledge(
+          world,
+          prev,
+          gaze,
+          fenceFace ? fence : shelf,
+          planner.clear,
+        );
         if (guided && path.length) {
           const sight = path[path.length - 1].clone().sub(camera.position);
           sight.y -= 0.31;
@@ -1246,6 +1290,7 @@ async function boot() {
     }
 
     dir.copy(motor.velocity);
+    if (ground && !rolling) lab?.pounce(prev, forward, dir, dt);
     if (
       mind?.approaching &&
       ground &&
@@ -1523,7 +1568,7 @@ async function boot() {
     body.setNextKinematicTranslation(prev.clone().add(move));
     world.step();
     speed = Math.hypot(move.x, move.z) / dt;
-    if (ground) time += dt * speed * (speed > 3 ? 10 : 13);
+    if (ground) time += dt * speed * cadence(speed);
   }
   const lines = new T.LineSegments(
     new T.BufferGeometry(),
@@ -1538,7 +1583,7 @@ async function boot() {
       if (!room?.done()) {
         step();
         room?.tick(body.translation(), ground);
-        lab?.tick(prev, dt);
+        lab?.tick(prev, dt, low && ground && speed < 0.1);
         lab?.station.tick(
           prev,
           forward,
@@ -1592,7 +1637,9 @@ async function boot() {
       rig.look +=
         ((resting || habit === habits[1] ? 0 : m.look) - rig.look) * blend;
       rig.alarm += (m.alarm - rig.alarm) * blend;
-      rig.stalk += (m.hunt - rig.stalk) * blend;
+      rig.stalk +=
+        (Math.max(m.hunt, low ? 0 : (lab?.ready ?? 0)) - rig.stalk) * blend;
+      rig.catchPose += ((lab?.reach ?? 0) - rig.catchPose) * blend;
       rig.sniff += (m.sniff - rig.sniff) * blend;
       rig.tapSide = m.tapSide;
       rig.tap += (m.paw - rig.tap) * blend;
@@ -1644,11 +1691,7 @@ async function boot() {
       time +
         f *
           dt *
-          (climbing
-            ? tuning.climb * 6
-            : ground
-              ? speed * (speed > 3 ? 10 : 13)
-              : 0),
+          (climbing ? tuning.climb * 6 : ground ? speed * cadence(speed) : 0),
       speed,
       ground,
       climbing,
@@ -1743,6 +1786,14 @@ async function boot() {
                 ? "W　к краю · E　прыгнуть"
                 : "E　на метку"
             : "";
+    if (
+      !roomMode &&
+      Math.abs(prev.x + 7) < 1.5 &&
+      prev.z > -7.5 &&
+      prev.z < -5.35 &&
+      prev.y < 0.6
+    )
+      hint.textContent = "Забор · W к мятной полосе";
     if (branch >= 0 && !route.length && !guided)
       hint.textContent = "WASD — идти · E + направление — на ветку";
     if (climbing || wallNormal)

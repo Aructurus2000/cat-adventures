@@ -209,6 +209,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     tuck: 0,
     gazeYaw: 0,
     charge: 0,
+    catchPose: 0,
     tapSide: 1,
     side: 1,
     brace: 0,
@@ -257,14 +258,15 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       controls.drink * 0.093 +
       controls.knead * 0.035 +
       controls.charge * 0.086 +
-      land * 0.46 +
+      land * (lab ? 0.53 : 0.46) +
       (push ? 0.062 * Math.max(0, 1 - air / 0.075) : 0);
     const damp = 1 - Math.exp(-20 * dt);
     root.position.y =
       0.337 -
       crouch +
       (ground
-        ? 0.008 * Math.sin(clock * 3) + 0.012 * move * Math.sin(phase * 2)
+        ? 0.008 * Math.sin(clock * 3) +
+          (lab ? 0.007 : 0.012) * move * Math.sin(phase * 2)
         : 0);
     root.rotation.x +=
       ((grip
@@ -305,14 +307,20 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     );
     lumbar.rotation.x += (arch - lumbar.rotation.x) * damp;
     thorax.rotation.x += (-arch * 0.78 - thorax.rotation.x) * damp;
-    chest.rotation.y = 0.065 * move * Math.sin(phase);
+    chest.rotation.y =
+      (lab && controls.low ? 0.112 : 0.065) * move * Math.sin(phase);
     hips.rotation.y = -chest.rotation.y + 0.75 * sleep;
     thorax.rotation.y = -0.8 * sleep;
     lumbar.rotation.y = 0.55 * sleep;
     chest.rotation.y -= 0.54 * sleep;
     neck.rotation.y = -0.73 * sleep + 0.22 * wipe;
 
-    neck.rotation.x = -root.rotation.x * 0.53;
+    neck.rotation.x = -root.rotation.x * (lab ? 0.66 : 0.53);
+    if (lab) {
+      neck.rotation.y -= chest.rotation.y * 0.42;
+      lumbar.rotation.x += gait * 0.065 * Math.sin(phase);
+      hips.rotation.x = controls.low ? 0.045 * move * Math.sin(phase) : 0;
+    }
     // Fold the neck away from nearby geometry while the capsule slides.
     neck.rotation.x += Math.min(1.48, controls.tuck * 7);
     head.rotation.y +=
@@ -353,7 +361,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       0.03 * Math.sin(clock * 2) - Math.min(1.48, controls.tuck * 7);
     for (let i = 0; i < tail.length; i++) {
       const t = tail[i],
-        k = 1 - Math.exp(-dt * (18 - i * 1.5));
+        k = 1 - Math.exp(-dt * ((lab ? 15 : 18) - i * (lab ? 1.14 : 1.5)));
       const wrap = Math.min(1, sit + sleep + 0.5 * loaf);
       const base =
         controls.low === 2
@@ -425,7 +433,9 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     jaw.rotation.x -= lap * 0.37 * damp;
     basePose.copy(root.quaternion);
     root.updateWorldMatrix(true, true);
-    const moving = previousPosition.distanceToSquared(cat.position) > 1e-10 || Math.abs(turnStep) > 1e-5;
+    const moving =
+      previousPosition.distanceToSquared(cat.position) > 1e-10 ||
+      Math.abs(turnStep) > 1e-5;
     previousPosition.copy(cat.position);
     const sample = ground && clock >= probe;
     if (sample) probe = clock + 0.032;
@@ -442,11 +452,21 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           (lab ? gait * offsets[i] : 0) +
           (i === 0 || i === 3 ? 0 : 0.5)) %
         1;
-      const swing = cycle > 0.5 ? Math.sin((cycle - 0.5) * 2 * Math.PI) : 0;
+      const stance = lab
+        ? 0.5 - 0.13 * gait + 0.08 * (controls.low ? 1 : 0)
+        : 0.5;
+      const swing =
+        cycle > stance
+          ? Math.sin(((cycle - stance) * Math.PI) / (1 - stance))
+          : 0;
       const stride =
-        move * (lab ? 0.114 + 0.03 * gait : speed > 3 ? 0.144 : 0.114);
+        move * (lab ? 0.12 + 0.022 * gait : speed > 3 ? 0.144 : 0.114);
       let z =
-        (front ? -0.028 : 0.025) + stride * (1 - 4 * Math.abs(cycle - 0.5));
+        (front ? -0.028 : 0.025) +
+        stride *
+          (cycle < stance
+            ? (2 * cycle) / stance - 1
+            : 1 - (2 * (cycle - stance)) / (1 - stance));
       let y = -root.position.y + 0.026 + swing * move * 0.092;
       if (l.blade)
         l.blade.rotation.x = controls.brace
@@ -534,6 +554,10 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           : 0;
         z = front ? -0.143 + step : 0.08 + step;
         y = front ? -0.245 : -0.345;
+        if (lab) {
+          y += step * (front ? 0.52 : -0.47);
+          if (l.blade) l.blade.rotation.x += step * 1.3;
+        }
       } else {
         z = front ? -0.16 : 0.155;
         y = push && !front ? -0.38 : front && vy < 0 ? -0.32 : -0.185;
@@ -556,6 +580,10 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       }
       if (controls.low === 2 && speed < 0.04) z = front ? 0.065 : -0.055;
       if (front) {
+        if (controls.catchPose) {
+          z -= controls.catchPose * 0.205;
+          y += controls.catchPose * 0.068;
+        }
         if (l.side === controls.tapSide) {
           y += controls.tap * 0.13;
           z -= controls.tap * 0.19;
