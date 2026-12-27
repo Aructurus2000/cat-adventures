@@ -600,6 +600,7 @@ async function boot() {
     return true;
   }
   const mind = lab ? instincts(world, col, lab, props) : null;
+  const mintAction = "Кошачья мята";
   const habits = ["потягивается", "умывается", "отдыхает", "точит когти"];
   let quiet = 0,
     habit = "",
@@ -689,8 +690,9 @@ async function boot() {
     if (!habit) {
       quiet += seconds;
       const hot = lab?.warm(body.translation());
+      const mint = lab?.curious(body.translation());
       const fed = mind?.meal;
-      if (!fed && !mind?.investigating && quiet + 1e-8 < (hot ? 2.7 : 30))
+      if (!fed && !mind?.investigating && quiet + 1e-8 < (mint ? 3 : hot ? 2.7 : 30))
         return;
       if (!safeFloor()) {
         quiet = 0;
@@ -704,6 +706,12 @@ async function boot() {
       } else if (choice >= 0) {
         habit = habits[options[choice % options.length]];
         choice = -1;
+      } else if (mint && lab && mind && !mind.investigating &&
+        !world.intersectionWithShape(new V().copy(body.translation()), new T.Quaternion(),
+          new R.Cylinder(0.26, 0.61), undefined, undefined, col)) {
+        lab.smell();
+        habit = mintAction;
+        mind.state.reason = "Обнюхивает мяту";
       } else if (mind) {
         habit = mind.choose(
           new V().copy(body.translation()),
@@ -726,7 +734,16 @@ async function boot() {
     } else {
       age += seconds;
       if (!safeFloor() || (habit === habits[3] && !reachable())) interrupt();
-      else if (mind && habit === habits[2] && age > 14) {
+      else if (mind && habit === mintAction) {
+        if (age > 5.5) {
+          habit = habits[2];
+          age = 0;
+          posture(true);
+          resting = true;
+          mind.state.reason = "Отдых после игры";
+        } else if (age > 3) mind.state.reason = "Катается на спине";
+        else if (age > 1.4) mind.state.reason = "Трётся щекой";
+      } else if (mind && habit === habits[2] && age > 14) {
         if (posture(false)) {
           resting = false;
           habit = habits[0];
@@ -1762,6 +1779,7 @@ async function boot() {
             !document.hidden &&
             !keys.size,
         );
+        lab?.sunshine(rain);
         lab?.station.tick(
           prev,
           forward,
@@ -1800,6 +1818,8 @@ async function boot() {
       Math.atan2(Math.sin(turn), Math.cos(turn)) *
       (guided ? 1 - Math.exp(-24 * seconds) : blend);
     const animStart = performance.now();
+    const minting = habit === mintAction;
+    const rollBack = minting && age > 3 ? Math.sin(Math.PI * Math.min(1, (age - 3) / 2.5)) : 0;
     if (mind) {
       const m = mind.state;
       const ease = 1 - Math.exp(-seconds * 6);
@@ -1822,7 +1842,7 @@ async function boot() {
       rig.stalk +=
         (Math.max(m.hunt, low ? 0 : (lab?.ready ?? 0)) - rig.stalk) * blend;
       rig.catchPose += ((lab?.reach ?? 0) - rig.catchPose) * blend;
-      rig.sniff += (m.sniff - rig.sniff) * blend;
+      rig.sniff += ((minting ? (age < 1.5 ? 1 : age < 3 ? 0.55 : 0) : m.sniff) - rig.sniff) * blend;
       rig.tapSide = lab?.swat ? lab.swatSide : m.tapSide;
       rig.tap += (Math.max(m.paw, lab?.swat ?? 0) - rig.tap) * blend;
       rig.lick +=
@@ -1830,12 +1850,12 @@ async function boot() {
         blend;
     }
     rig.sun +=
-      ((habit === habits[2] && age < 1.25 && lab?.warm(prev) ? 1 : 0) -
+      ((minting ? rollBack * 2.95 : habit === habits[2] && age < 1.25 && lab?.warm(prev) ? 1 : 0) -
         rig.sun) *
       blend;
     rig.drink += ((lab?.station.eating ? 1 : 0) - rig.drink) * blend;
     rig.knead += ((lab?.station.knead ? 1 : 0) - rig.knead) * blend;
-    rig.rub += ((lab?.station.rub ?? 0) - rig.rub) * blend;
+    rig.rub += ((minting && age > 1.4 && age < 3 ? 1 : lab?.station.rub ?? 0) - rig.rub) * blend;
     rig.bite += ((lab?.station.carrying ? 1 : 0) - rig.bite) * blend;
     rig.low = resting ? 2 : low ? 1 : 0;
     const weight = Math.min(1, age * 3, Math.max(0, (4 - age) * 3));
@@ -1843,7 +1863,7 @@ async function boot() {
     rig.wash += ((habit === habits[1] ? weight : 0) - rig.wash) * blend;
     rig.scratch += ((habit === habits[3] ? weight : 0) - rig.scratch) * blend;
     rig.relax = habit === habits[2] ? Math.min(1, age * 2) : 1;
-    rig.curl = spin ? Math.sin((Math.PI * spin) / 0.44) : fold > 0 ? 0.8 : 0;
+    rig.curl = minting ? rollBack * 0.72 : spin ? Math.sin((Math.PI * spin) / 0.44) : fold > 0 ? 0.8 : 0;
     rig.charge = Math.max(0, charge);
     rig.side = side;
     rig.brace = brace;
@@ -2009,7 +2029,7 @@ async function boot() {
         habit ||
         mind?.state.label ||
         "До действия · " +
-          Math.max(0, Math.ceil((lab.warm(prev) ? 2.7 : 30) - quiet)) +
+          Math.max(0, Math.ceil((lab.curious(prev) ? 3 : lab.warm(prev) ? 2.7 : 30) - quiet)) +
           " с";
     hint.hidden = !hint.textContent;
     lines.visible = ui("debug").checked;
