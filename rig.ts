@@ -213,6 +213,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     tapSide: 1,
     side: 1,
     brace: 0,
+    recoil: 0,
     lean: 0,
     turn: 0,
     gripHandle: null as number | null,
@@ -297,7 +298,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           root.rotation.z
         : -root.rotation.z) * damp;
     const arch = clamp(
-      0.31 * controls.alarm +
+      0.14 * controls.recoil + 0.31 * controls.alarm +
         0.11 * sleep +
         controls.stretch * 0.19 +
         crouch * 2.2 +
@@ -660,7 +661,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         (!front ? -0.093 : 0.01) * sit;
       y += 0.032 * loaf;
       // Solve in the sagittal plane, keeping elbows caudal and knees cranial.
-      const toe = front ? 0.04 : 0.53;
+      const toe = (front ? 0.04 : 0.53) + controls.recoil * (front ? 0.22 : -0.18);
       const dy = y + c * Math.cos(toe),
         dz = z + c * Math.sin(toe);
       const d = clamp(Math.hypot(dy, dz), 0.112, a + b - 0.002);

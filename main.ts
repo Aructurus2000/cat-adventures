@@ -28,7 +28,7 @@ async function boot() {
     ui("place").after(" · ", link);
     if (guided) {
       ui("keysHelp").textContent =
-        "Space прыжок · удержать для заряда · Shift бег · E предметы · S+E спуск с забора и сетки";
+        "Space прыжок · удержать для заряда · Shift бег · E предметы · S+E спуск с ветки, забора и сетки";
       ui("jumpHelp").textContent =
         "Space — на метку или обычный прыжок · удержать и отпустить — свободный с зарядом · E — предметы";
     }
@@ -355,6 +355,31 @@ async function boot() {
   }
   const frontFace = new V(0, 0, 1);
   let descending: Grip | undefined, wetTime = 0;
+  let rain = false, recoil = 0, recoilSpeed = 0;
+  let drops: T.Points | undefined;
+  if (!roomMode) {
+    const toggle = document.createElement("button");
+    toggle.textContent = "Сухо";
+    toggle.title = "Переключить дождь";
+    ui("place").after(toggle);
+    const positions = new Float32Array(720 * 3);
+    for (let i = 0; i < positions.length; i++)
+      positions[i] = i % 3 === 1 ? Math.random() * 8 : Math.random() * 20 - 10;
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute("position", new T.BufferAttribute(positions, 3));
+    const shower = new T.Points(geometry, new T.PointsMaterial({
+      size: 0.036, color: 0xaaddff, transparent: true, opacity: 0.76, depthWrite: false,
+    }));
+    shower.visible = false;
+    scene.add(shower);
+    drops = shower;
+    toggle.onclick = () => {
+      rain = !rain;
+      shower.visible = rain;
+      toggle.textContent = rain ? "Дождь" : "Сухо";
+      toggle.blur();
+    };
+  }
   let gripLabel = "";
 
   const cadence = (v: number) =>
@@ -790,6 +815,7 @@ async function boot() {
     grip = undefined;
     descending = undefined;
     wetTime = 0;
+    recoil = recoilSpeed = rig.recoil = 0;
     platform?.reset();
     rig.gripHandle = null;
     approach = slope = 0;
@@ -1030,7 +1056,19 @@ async function boot() {
   function step() {
     air = ground ? 0 : air + dt;
     prev.copy(body.translation());
-    wetTime = lab?.station.wetPaws ? 8 : Math.max(0, wetTime - dt);
+    // Damped response driven by closing velocity, independent of frame rate.
+    recoilSpeed -= (185 * recoil + 17 * recoilSpeed) * dt;
+    recoil = T.MathUtils.clamp(recoil + recoilSpeed * dt, -0.24, 1);
+    rig.recoil = recoil;
+    let exposed = false;
+    if (rain && drops) {
+      const attr = drops.geometry.getAttribute("position");
+      for (let i = 0; i < attr.count; i++)
+        attr.setY(i, (attr.getY(i) + 8 - 6 * dt) % 8);
+      attr.needsUpdate = true;
+      exposed = !world.castRay(new R.Ray(prev, new V(0,1,0)), 8, true, undefined, undefined, col);
+    }
+    wetTime = exposed || lab?.station.wetPaws ? 8 : Math.max(0, wetTime - dt);
     const ride = platform?.step(world, col, prev, ground, dt);
     for (const p of props) {
       p.prev.copy(p.b.translation());
@@ -1113,7 +1151,7 @@ async function boot() {
     if (!rolling && !used && !climbing && !route.length) {
       const ice = Math.abs(prev.x + 7.5) < 1 && Math.abs(prev.z - 4) < 4.5;
       motor.heading = desiredYaw;
-      const traction = wetTime && ground ? 0.68 : 1;
+      const traction = ground ? 1 - 0.32 * Math.min(1, wetTime / 4) : 1;
       motor.update(
         dt * traction * (guided && ground && !ice && !low ? 1.5 : 1),
         -axis,
@@ -1135,9 +1173,32 @@ async function boot() {
     }
     if (!roomMode && requested && drive < 0 && ground && !low && !rolling &&
         !route.length && !lab?.station.carrying && !lab?.station.busy) {
+      const lower = (rim: T.Vector3, end: T.Vector3, hold: Grip) => {
+        for (const [a, b] of [[prev, rim], [rim, end]]) {
+          const count = Math.ceil(a.distanceTo(b) / 0.055);
+          for (let i = 1; i <= count; i++) route.push(a.clone().lerp(b, i / count));
+        }
+        descending = hold;
+        requested = false;
+        grabbing = true;
+        forward.copy(hold.normal).negate();
+      };
       const probe = prev.clone().addScaledVector(gaze, -1.12);
       probe.y -= 0.54;
-      const back = contact(world, col, surfaces, probe, gaze, 1.13);
+      // The first branch extends over the trunk. Back across its top to the bark.
+      const tree = surfaces.get(trunk.handle);
+      if (tree?.exit && prev.distanceTo(tree.exit) < 0.58) {
+        const center = new V().copy(trunk.translation());
+        const inward = center.clone().sub(tree.exit).setY(0).normalize().negate();
+        const high = center.y + trunk.halfHeight();
+        const bark = center.addScaledVector(inward, -trunk.radius() - 0.35).setY(high - 0.22);
+        const hold = contact(world, col, surfaces, bark, inward, 0.45);
+        const rim = bark.clone().setY(high + 0.41);
+        if (hold?.surface === tree && planner.clear(prev, rim) && planner.clear(rim, bark)) {
+          lower(rim, bark, hold);
+        }
+      }
+      const back = requested ? contact(world, col, surfaces, probe, gaze, 1.13) : undefined;
       if (back?.surface.mode === "climb" && back.surface.normal) {
         const c = back.surface.collider;
         const top = c.translation().y + c.halfExtents().y;
@@ -1145,14 +1206,7 @@ async function boot() {
         const rim = end.clone().setY(top + 0.39);
         if (Math.abs(prev.y - top - 0.35) < 0.05 &&
             planner.clear(prev, rim) && planner.clear(rim, end)) {
-          for (const [a,b] of [[prev,rim],[rim,end]]) {
-            const count = Math.ceil(a.distanceTo(b) / 0.055);
-            for (let i = 1; i <= count; i++) route.push(a.clone().lerp(b,i/count));
-          }
-          descending = back;
-          requested = false;
-          grabbing = true;
-          forward.copy(back.normal).negate();
+          lower(rim, end, back);
         }
       }
     }
@@ -1217,7 +1271,7 @@ async function boot() {
       const { surface, normal, point } = grip;
       rig.gripHandle = surface.collider.handle;
       forward.copy(normal).negate();
-      const dy = drive * dt * tuning.climb * (wetTime && drive > 0 ? 0.76 : 1);
+      const dy = drive * dt * tuning.climb * (drive > 0 ? 1 - 0.24 * Math.min(1, wetTime / 4) : 1);
       const next = prev
         .clone()
         .addScaledVector(normal, (0.35 - grip.distance) * 0.3);
@@ -1612,6 +1666,11 @@ async function boot() {
       const n = new V().copy(contact.normal1);
       if (n.y > 0.75) slope = Math.atan2(-n.dot(forward), n.y);
       const other = contact.collider?.parent();
+      if (!roomMode && Math.abs(n.y) < 0.35 && other) {
+        const closingSpeed = n.dot(other.linvel()) - n.dot(dir);
+        if (closingSpeed > 3 && recoil < 0.12 && Math.abs(recoilSpeed) < 0.5)
+          recoilSpeed = Math.min(12, (closingSpeed - 3) * 3);
+      }
       if (
         !other?.isDynamic() ||
         (other === crate && (brace || blocked)) ||
@@ -1651,6 +1710,7 @@ async function boot() {
     if (ground) {
       if (!wasGround) {
         const impact = roomMode ? 0 : Math.min(1, Math.max(0, (-vy - 7) / 4));
+        recoilSpeed = Math.max(recoilSpeed, impact * 19);
         land = 0.14 + impact * 0.1;
         motor.velocity.multiplyScalar(1 - impact * 0.32);
       }
