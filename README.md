@@ -1,12 +1,13 @@
 # Cat Adventures
 
 A third-person movement sandbox built with TypeScript, Three.js and Rapier.
-A kinematic capsule handles stairs and slopes at 60 Hz. Fifteen dynamic bodies
+A kinematic capsule handles stairs and slopes at 60 Hz. Seventeen dynamic bodies
 respond to paw impulses. Rendering interpolates between simulation steps.
 
 Use Node 22.13+, run `npm ci` and `npm run dev`, then open the local URL.
-Move with WASD, sprint with Shift, drag to orbit, jump with Space, strike
-with F and reset with R. The HUD exposes physics timing and collider outlines.
+W/S move forward/backward, A/D turn. Arrow keys also work. Hold Shift to run.
+Hold Space on the ground for up to 0.78 s and release to jump. The HUD shows
+charge. Test braking on the blue strip at the left edge. R resets the course. The HUD exposes physics timing and collider outlines.
 
 Run `npm run typecheck` and `npm run build` to validate the static build.
 
@@ -16,14 +17,14 @@ Approach the mint block to the left of the stairs. Face it from roughly
 1.8 m away and press E when the yellow ring appears. Space still jumps freely.
 The planner samples upward steps with a flat landing area and sweeps the
 capsule through 36 fixed ticks. A new obstruction cancels guidance and
-restores gravity. Ledge grabs and moving targets are outside this prototype.
+restores gravity. Assisted jumps only target fixed surfaces.
 
 Run `npm test` after building with Google Chrome installed. The workflow checks
 pull requests and deploys the main build to GitHub Pages via Actions.
 
 ## Traversal course
 
-Drag over the game to steer the view and aim E. WASD uses the view heading.
+The camera follows the gaze automatically. Drag only in bone inspection mode.
 The body can turn separately. Camera damping uses elapsed time and a sphere
 sweep shortens the boom near solid surfaces.
 
@@ -59,3 +60,20 @@ pose time per frame separately from simulation time per step.
 Find the red ball to the right of spawn. Tap F within reach to strike it.
 A spherical joint holds the ball under a fixed pivot. The stem is visual.
 R resets the pendulum and the gait.
+
+## Rebounds and branches
+
+At the red wall or on the trunk press Space alone to spring back, or with
+A/D to kick sideways. The adjacent ledges catch a close approach with a
+clear path. A low jump can miss. On the main fork tap A/D to change sides,
+then the opposite direction to return. Release direction between moves.
+W/S traverses the central branches. This is a fixed course with a small
+graph of supported transfers.
+
+## Paws
+
+F / left click uses the left paw, G / right click the right. Try the pink
+piece at the front of the shelf. Behind and left of spawn, face the wide
+brown crate. Tap H to shove or hold H and W to lean in and push. Only this
+crate supports the two-paw stance. Ground steering uses a bounded velocity
+change independent of the collision solver.

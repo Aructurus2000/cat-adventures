@@ -29,6 +29,7 @@ try {
     for (const rate of [30, 60, 120]) {
       start(0, 5);
       press("Space");
+      dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
       let peak = 0;
       for (let i = 0; i < rate; i++) {
         advance(1 / rate);
@@ -114,9 +115,11 @@ try {
     start(-3, -1.3);
     press("KeyW");
     press("Space");
+    dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
     ticks(10);
     checks.contact = contact();
     press("Space");
+    dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
     ticks(6);
     checks.kick = mode() === "отскок" && body.translation().z > -1.2;
     ticks(12);
@@ -142,6 +145,7 @@ try {
     ticks(20);
     checks.regrab = mode() === "лазанье";
     press("Space");
+    dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
     ticks(10);
     checks.treeKick = mode() === "отскок" && body.translation().z > 3.1;
     start(5, 3);
@@ -151,6 +155,7 @@ try {
     start(5, 3);
     press("KeyW");
     press("Space");
+    dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
     ticks(26);
     checks.airGrab = flying();
     start(5, 2.14);
@@ -192,7 +197,7 @@ try {
       props[9].b.translation().y > 0.93 &&
       props.every((p) => Math.abs(p.b.linvel().y) < 0.1);
     start(2.4, 6.29);
-    const toy = props.at(-2);
+    const toy = props[13];
     press("KeyF");
     ticks(13);
     checks.pendulum = toy.b.translation().z < 5.32;
@@ -202,13 +207,157 @@ try {
     reset();
     ticks(10);
     checks.toyReset = toy.start.distanceTo(toy.b.translation()) < 0.01;
-    return checks;
+    const { control } = window.lab;
+    const tap = (k) => {
+      press(k);
+      up(k);
+    };
+    function peak(n) {
+      start(0, 5);
+      const y = body.translation().y;
+      press("Space");
+      ticks(n);
+      up("Space");
+      let h = 0;
+      for (let i = 0; i < 90; i++) {
+        ticks(1);
+        h = Math.max(h, body.translation().y - y);
+      }
+      return h;
+    }
+    const low = peak(1),
+      high = peak(50);
+    checks.power = high > low + 0.9 && Math.abs(peak(140) - high) < 0.01;
+    press("Space");
+    ticks(9);
+    dispatchEvent(new Event("blur"));
+    up("Space");
+    ticks(4);
+    checks.blur = state() && control().charge < 0;
+    press("Space");
+    ticks(9);
+    reset();
+    checks.resetCharge = control().charge < 0;
+    function stop(x) {
+      start(x, 7.8);
+      press("ShiftLeft");
+      press("KeyW");
+      ticks(3);
+      const initial = control().velocity;
+      ticks(39);
+      const z = body.translation().z;
+      up("KeyW");
+      ticks(60);
+      return [initial, z - body.translation().z, control().velocity];
+    }
+    const dry = stop(0),
+      ice = stop(-7.5);
+    checks.brake =
+      dry[0] > 0 &&
+      dry[0] < 2 &&
+      dry[1] > 0.1 &&
+      ice[1] > dry[1] + 0.5 &&
+      ice[2] < 0.01;
+    const metrics = { low, high, dry, ice };
+    for (const k of ["KeyA", "KeyD"]) {
+      start(-3, -1.3);
+      press("KeyW");
+      tap("Space");
+      ticks(10);
+      press(k);
+      tap("Space");
+      ticks(6);
+      checks["kick" + k] =
+        (body.translation().x + 3) * (k === "KeyA" ? -1 : 1) > 0.3;
+      up("KeyW");
+      up(k);
+      ticks(15);
+      metrics[k] = [control(), body.translation()];
+      checks["catch" + k] = control().transfer;
+      ticks(45);
+      checks["land" + k] = state() && body.translation().y > 1.5;
+    }
+    start(-5, 2.8);
+    press("KeyW");
+    ticks(12);
+    press("KeyA");
+    tap("Space");
+    ticks(18);
+    checks.lowMiss = !control().transfer;
+    start(-5, 2.8);
+    press("KeyW");
+    ticks(45);
+    press("KeyD");
+    tap("Space");
+    ticks(21);
+    checks.treeSide = control().transfer;
+    start(-5, 2.8);
+    press("KeyW");
+    ticks(101);
+    up("KeyW");
+    ticks(55);
+    for (const [k, to] of [
+      ["KeyD", 2],
+      ["KeyA", 0],
+      ["KeyW", 3],
+      ["KeyW", 4],
+    ]) {
+      tapBranch(k);
+      checks["branch" + to] = control().branch === to;
+    }
+    function tapBranch(k) {
+      press(k);
+      ticks(3);
+      up(k);
+      ticks(36);
+    }
+    const crate = props[14].b;
+    start(-2.5, 7.22);
+    tap("KeyH");
+    ticks(12);
+    const onceZ = crate.translation().z;
+    checks.two = onceZ < 6.36;
+    start(-2.5, 7.22);
+    press("KeyH");
+    press("KeyW");
+    ticks(55);
+    metrics.crate = [onceZ, crate.translation(), control()];
+    checks.hold = crate.translation().z < onceZ - 0.45 && control().brace > 0;
+    up("KeyH");
+    ticks(10);
+    checks.detach = !control().brace;
+    start(-2.5, 8.5);
+    tap("KeyH");
+    ticks(15);
+    checks.noContact = Math.abs(crate.translation().z - 6.4) < 0.01;
+    for (const k of ["KeyF", "KeyG"]) {
+      start(5, 5.75);
+      ticks(40);
+      tap(k);
+      ticks(10);
+      checks["paw" + k] =
+        control().side === (k === "KeyF" ? -1 : 1) &&
+        props[4].b.translation().z < 4.8;
+    }
+    start(4, 5.85);
+    tap("KeyG");
+    ticks(10);
+    metrics.small = props[15].b.translation();
+    checks.small = metrics.small.z < 5.19 && metrics.small.z > 5.0;
+    reset();
+    ticks(20);
+    return { checks, metrics };
   });
   await page.mouse.move(500, 300);
   await page.mouse.down();
   await page.mouse.move(710, 350, { steps: 5 });
   await page.mouse.up();
-  await page.waitForFunction(() => Math.abs(window.lab.view().yaw) > 1);
+  assert(Math.abs(await page.evaluate(() => window.lab.view().yaw)) < 0.05);
+  await page.keyboard.down("ArrowLeft");
+  await page.waitForFunction(() => window.lab.view().yaw > 1, null, {
+    timeout: 4000,
+  });
+  await page.keyboard.up("ArrowLeft");
   await page.keyboard.press("r");
   await page.evaluate(() => {
     window.lab.body.setTranslation({ x: -3, y: 0.36, z: -3 }, true);
@@ -273,8 +422,26 @@ try {
       row.every((angle, i) => Math.abs(angle - rates[0][i]) < 1e-5),
     ),
   );
-  console.log(await page.evaluate(() => window.lab.view()), result);
-  assert(Object.values(result).every(Boolean));
+  await page.keyboard.press("r");
+  await page.waitForFunction(() => window.lab.state());
+  for (const [key, index] of [
+    ["f", 0],
+    ["g", 2],
+  ]) {
+    await page.keyboard.press(key);
+    await page.waitForFunction(
+      (i) => Math.abs(window.lab.rig.legs[i].upper.rotation.x) > 1.15,
+      index,
+      { timeout: 1500 },
+    );
+    await page.waitForTimeout(250);
+  }
+  console.log(
+    Object.keys(result.checks).length,
+    JSON.stringify(result.metrics),
+    Object.keys(result.checks).filter((k) => !result.checks[k]),
+  );
+  assert(Object.values(result.checks).every(Boolean));
 } finally {
   await browser.close();
   server.httpServer.close();

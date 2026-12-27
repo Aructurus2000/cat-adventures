@@ -1,3 +1,4 @@
+import { Motor, traverse, clamp } from "./movement";
 import { createRig } from "./rig";
 import { ledge, tuning } from "./traversal";
 import { landingPlanner } from "./landing";
@@ -211,6 +212,39 @@ async function boot() {
     q: new T.Quaternion(),
     mesh: bob,
   });
+
+  function prop(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    m: number,
+    color: number,
+  ) {
+    const start = new V(x, y, z);
+    const b = world.createRigidBody(
+      R.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinearDamping(0.65),
+    );
+    world.createCollider(
+      R.ColliderDesc.cuboid(w / 2, h / 2, d / 2)
+        .setMass(m)
+        .setFriction(0.4),
+      b,
+    );
+    props.push({
+      b,
+      start,
+      prev: start.clone(),
+      q: new T.Quaternion(),
+      mesh: shape(scene, color, x, y, z, w, h, d),
+    });
+    return b;
+  }
+  const crate = prop(-2.5, 0.34, 6.4, 1.35, 0.66, 0.8, 5, 0xb97a51);
+  prop(4.1, 0.38, 5.2, 0.13, 0.14, 0.13, 0.09, 0xeb4776);
+  block(-7.5, 0.007, 4, 2, 0.014, 9, 0x8edaf5).setFriction(0.08);
   const pivot = world.createRigidBody(
     R.RigidBodyDesc.fixed().setTranslation(6.5, 0.54, 0),
   );
@@ -287,7 +321,23 @@ async function boot() {
     new T.CylinderGeometry(0.41, 0.41, 0.14, 16),
   );
   block(-5, 2.38, 0.7, 1.4, 0.24, 2, 0x966040);
-  shape(scene, 0x428275, -5, 2.9, -0.7, 1.9, 1.3, 1.5, ball);
+  shape(scene, 0x428275, -5, 4.9, -0.7, 1.9, 1.3, 1.5, ball);
+
+  const branches = [
+    new V(-5, 2.86, 1.18),
+    new V(-6.42, 3.16, 1.18),
+    new V(-3.58, 3.16, 1.18),
+    new V(-5, 3.25, -0.45),
+    new V(-5, 3.58, -1.92),
+  ];
+  for (const v of branches.slice(1))
+    block(v.x, v.y - 0.45, v.z, 1.24, 0.18, 1.55, 0xab7146);
+  const catches = [-1, 1].flatMap((side) => [
+    new V(-3 + side * 1.85, 1.62, -0.96),
+    new V(-5 + side * 1.85, 2.32, 3.24),
+  ]);
+  for (const v of catches)
+    block(v.x, v.y - 0.45, v.z, 0.88, 0.18, 0.92, 0xc68e55);
   const planner = landingPlanner(world, col);
   const ring = new T.Mesh(
     new T.RingGeometry(0.225, 0.29, 32),
@@ -316,7 +366,46 @@ async function boot() {
     treeNear = false,
     land = 0;
   let kind = "jump";
+
+  let motor = new Motor(),
+    orbit = 0,
+    charge = -1,
+    power = 0,
+    side = 1,
+    brace = 0,
+    braceTap = false,
+    blocked = 0,
+    branch = -1,
+    transfer = false,
+    latch = false;
+  let catchPoint: T.Vector3 | undefined;
+  const setHeading = (v: T.Vector3) => {
+    const d = Math.atan2(-v.x, -v.z) - motor.heading;
+    motor.heading += Math.atan2(Math.sin(d), Math.cos(d));
+    forward.copy(v).setY(0).normalize();
+  };
+  function rebound(n: T.Vector3, axis: number, tree: boolean) {
+    kick.copy(n).multiplyScalar(axis ? 1.68 : tuning.kick);
+    if (axis) kick.addScaledVector(new V(n.z, 0, -n.x), axis * 4.9);
+    catchPoint =
+      axis && n.z > 0.9
+        ? catches[(axis > 0 ? 2 : 0) + (tree ? 1 : 0)]
+        : undefined;
+    setHeading(kick);
+    motor.velocity.setScalar(0);
+    motor.turn = 0;
+    vy = 5.5;
+    used = true;
+    air = 0;
+    jump = false;
+  }
   function mode() {
+    if (transfer && grabbing && route.length > 28) return "хват";
+    if (transfer && route.length) return "переход";
+    if (brace) return "упор";
+    if (charge >= 0) return "заряд " + Math.round(100 * charge) + "%";
+    if (branch >= 0 && ground) return "баланс";
+
     if (climbing) return "лазанье";
     if (grabbing && route.length)
       return route.length > 31 + tuning.hangTicks
@@ -335,6 +424,12 @@ async function boot() {
         : "падение";
   }
   function reset() {
+    motor = new Motor();
+    orbit = power = brace = blocked = 0;
+    charge = branch = -1;
+    transfer = latch = braceTap = false;
+    catchPoint = undefined;
+    side = 1;
     rig.reset();
     air = speed = 0;
     rig.root.rotation.set(0, 0, 0);
@@ -371,24 +466,65 @@ async function boot() {
     world.step();
   }
   ui("reset").onclick = reset;
-  onkeydown = (e) => {
-    if (e.code === "Space") e.preventDefault();
-    if (e.repeat) return;
-    keys.add(e.code);
-    if (e.code === "KeyR") reset();
-    if (e.code === "Space") jump = true;
-    if (e.code === "KeyQ") action = true;
-    if (e.code === "KeyE") requested = true;
-    if (e.code === "KeyF") hit = true;
+
+  const aliases: Record<string, string> = {
+    ArrowUp: "KeyW",
+    ArrowDown: "KeyS",
+    ArrowLeft: "KeyA",
+    ArrowRight: "KeyD",
   };
-  onkeyup = (e) => keys.delete(e.code);
+  function down(code: string) {
+    if (keys.has(code)) return;
+    keys.add(code);
+    if (code === "KeyR") reset();
+    if (code === "Space") {
+      brace = 0;
+      braceTap = false;
+      if (climbing || wallNormal) jump = true;
+      else if (ground && !route.length) charge = 0;
+    }
+    if (code === "KeyQ") action = true;
+    if (code === "KeyE" && charge < 0) requested = true;
+    if ((code === "KeyF" || code === "KeyG") && !paw && !brace) {
+      side = code === "KeyF" ? -1 : 1;
+      hit = true;
+    }
+    if (code === "KeyH" && charge < 0 && !paw) braceTap = true;
+  }
+  function release(code: string) {
+    keys.delete(code);
+    if (code === "Space" && charge >= 0) {
+      power = charge;
+      jump = ground;
+      charge = -1;
+    }
+    if (code === "KeyH") {
+      blocked = 0;
+      if (key("KeyW")) brace = 0;
+    }
+  }
+  onkeydown = (e) => {
+    if (e.code === "Space" || aliases[e.code]) e.preventDefault();
+    if (!e.repeat) down(aliases[e.code] ?? e.code);
+  };
+  onkeyup = (e) => release(aliases[e.code] ?? e.code);
   onblur = () => {
     keys.clear();
-    jump = hit = false;
+    jump = hit = action = requested = braceTap = false;
+    charge = -1;
+    brace = blocked = 0;
+  };
+  renderer.domElement.oncontextmenu = (e) => e.preventDefault();
+  renderer.domElement.onpointerdown = (e) => {
+    if (!ui("bones").checked && [0, 2].includes(e.button)) {
+      const k = e.button ? "KeyG" : "KeyF";
+      down(k);
+      release(k);
+    }
   };
   renderer.domElement.onpointermove = (e) => {
-    if (e.buttons) {
-      desiredYaw -= e.movementX * 0.006;
+    if (e.buttons && ui("bones").checked) {
+      orbit -= e.movementX * 0.006;
       desiredPitch = T.MathUtils.clamp(
         desiredPitch + e.movementY * 0.004,
         0.08,
@@ -405,6 +541,85 @@ async function boot() {
       p.q.copy(p.b.rotation());
     }
 
+    const axis = key("KeyD") - key("KeyA"),
+      drive = key("KeyW") - key("KeyS");
+    if (!ground || route.length) {
+      charge = -1;
+      braceTap = false;
+      brace = 0;
+    }
+    if (charge >= 0) charge = Math.min(1, charge + dt / 0.78);
+    if (!route.length) {
+      transfer = false;
+      branch = ground
+        ? branches.findIndex((b) => b.distanceTo(prev) < 0.6)
+        : -1;
+    }
+    if (!axis && !drive) latch = false;
+    if (branch >= 0 && !route.length && !jump && charge < 0 && !latch) {
+      const next = axis
+        ? branch === 0
+          ? axis < 0
+            ? 1
+            : 2
+          : (branch === 1 && axis > 0) || (branch === 2 && axis < 0)
+            ? 0
+            : -1
+        : drive > 0
+          ? branch === 0
+            ? 3
+            : branch === 3
+              ? 4
+              : -1
+          : drive < 0
+            ? branch === 4
+              ? 3
+              : branch === 3
+                ? 0
+                : -1
+            : -1;
+      if (next >= 0) {
+        route = traverse(world, prev, branches[next], planner.clear);
+        if (route.length) {
+          transfer = true;
+          grabbing = false;
+          latch = true;
+          setHeading(branches[next].clone().sub(prev));
+          motor.velocity.setScalar(0);
+        }
+      }
+    }
+    if (
+      used &&
+      catchPoint &&
+      air > 0.18 &&
+      prev.distanceTo(catchPoint) < 0.94 &&
+      prev.y > catchPoint.y - 0.21 &&
+      kick.dot(catchPoint.clone().sub(prev)) > 0
+    ) {
+      route = traverse(world, prev, catchPoint, planner.clear);
+      if (route.length) {
+        // Pause at the checked lip before the final pull across.
+        route.unshift(...Array.from({ length: 7 }, () => prev.clone()));
+        grabbing = true;
+        transfer = true;
+        used = false;
+        catchPoint = undefined;
+        kick.setScalar(0);
+      }
+    }
+    if (!used && !climbing && !route.length && branch < 0 && !wallNormal) {
+      const ice = Math.abs(prev.x + 7.5) < 1 && Math.abs(prev.z - 4) < 4.5;
+      motor.update(
+        dt,
+        -axis,
+        drive,
+        !!(key("ShiftLeft") || key("ShiftRight")),
+        ice,
+        ground,
+      );
+    }
+    desiredYaw = motor.heading;
     gaze.set(-Math.sin(desiredYaw), 0, -Math.cos(desiredYaw));
     const near =
       Math.abs(prev.x + 5) < 0.23 &&
@@ -436,31 +651,17 @@ async function boot() {
     if (!route.length) {
       if (
         climbing &&
-        (jump ||
-          action ||
-          key("KeyA") ||
-          key("KeyD") ||
-          (!straight && !key("KeyS")))
+        (jump || action || (!key("KeyW") && !key("KeyS") && !axis))
       ) {
         climbing = false;
         releaseLock = true;
         approach = 0;
         vy = 0;
         if (jump) {
-          kick.set(0, 0, tuning.kick);
-          vy = 5.5;
-          used = true;
-          air = 0;
-          forward.set(0, 0, 1);
-          jump = false;
+          rebound(new V(0, 0, 1), axis, true);
         }
       } else if (wallNormal && (jump || action) && !used && !ground) {
-        kick.copy(wallNormal).multiplyScalar(tuning.kick);
-        vy = 5.5;
-        used = true;
-        air = 0;
-        forward.copy(wallNormal);
-        jump = false;
+        rebound(wallNormal, axis, false);
       } else if (!climbing && approach === 6 && !jump) {
         if (
           treeNear &&
@@ -468,6 +669,8 @@ async function boot() {
           planner.clear(prev, new V(-5, prev.y + 0.04, 2.74))
         ) {
           climbing = true;
+          motor.velocity.setScalar(0);
+          motor.turn = 0;
           ground = false;
           vy = 0;
           kick.setScalar(0);
@@ -500,6 +703,7 @@ async function boot() {
         climbing = false;
         grabbing = false;
         releaseLock = true;
+        latch = true;
         for (let i = 1; i <= 36; i++)
           route.push(prev.clone().lerp(new V(-5, 2.9, 1.18), i / 36));
       } else if (dy < 0 && next.y <= 0.36) climbing = false;
@@ -536,6 +740,12 @@ async function boot() {
     const next = route.shift();
     if (next) {
       jump = hit = ground = false;
+      brace = 0;
+      motor.velocity.setScalar(0);
+      if (transfer) {
+        speed = 2;
+        time += dt * 18;
+      }
       vy = 0;
       // A moving prop can enter an already validated arc.
       if (planner.clear(prev, next)) {
@@ -545,19 +755,75 @@ async function boot() {
       }
       route = [];
     }
-    dir
-      .set(key("KeyD") - key("KeyA"), 0, key("KeyS") - key("KeyW"))
-      .normalize()
-      .applyAxisAngle(up, desiredYaw);
-    if (dir.lengthSq() && !used) forward.copy(dir);
-    dir.multiplyScalar(
-      keys.has("ShiftLeft") || keys.has("ShiftRight") ? 5 : 2.5,
-    );
+
+    dir.copy(motor.velocity);
+    if (branch >= 0) dir.setScalar(0);
+    if (!used && !transfer) forward.copy(gaze);
     if (used) {
-      dir.multiplyScalar(0.2).add(kick);
+      dir.copy(kick);
       kick.multiplyScalar(0.975);
     }
-    if (jump && ground) vy = custom() ? +ui("jump").value : 5;
+    if (jump && ground) {
+      const max = custom() ? Math.max(1, (+ui("jump").value) ** 2 / 14) : 2.05;
+      const height = 0.893 + (max - 0.893) * power * power * (3 - 2 * power);
+      vy = Math.sqrt(28 * height);
+      power = 0;
+      branch = -1;
+    }
+    brace = Math.max(0, brace - dt);
+    const holding = key("KeyH") && drive > 0;
+    if (
+      (braceTap || holding || brace) &&
+      ground &&
+      !jump &&
+      charge < 0 &&
+      !blocked
+    ) {
+      const reach = [-0.12, 0.12].map((offset) =>
+        world.castRay(
+          new R.Ray(
+            prev.clone().add(new V(-gaze.z * offset, 0.1, gaze.x * offset)),
+            gaze,
+          ),
+          0.62,
+          true,
+          undefined,
+          undefined,
+          col,
+        ),
+      );
+      if (reach.every((r) => r?.collider.parent()?.handle === crate.handle)) {
+        rig.support = reach.map((r) => r!.toi);
+        if (braceTap) {
+          crate.applyImpulse(gaze.clone().multiplyScalar(5.6), true);
+          brace = 0.16;
+        }
+        if (holding) {
+          brace = 0.12;
+          const v = new V().copy(crate.linvel()).dot(gaze);
+          const force = clamp((1.85 - v) * 28, 50);
+          crate.applyImpulse(
+            gaze.clone().multiplyScalar(Math.max(0, force) * dt),
+            true,
+          );
+          dir.copy(gaze).multiplyScalar(Math.min(1.8, Math.max(0.35, v + 0.3)));
+          const obstruction = world.castRay(
+            new R.Ray(crate.translation(), gaze),
+            0.46,
+            true,
+            undefined,
+            undefined,
+            crate.collider(0),
+          );
+          if (obstruction) {
+            blocked = 1;
+            brace = 0;
+          }
+        }
+      } else brace = 0;
+    } else brace = 0;
+    if (blocked && key("KeyH")) dir.setScalar(0);
+    braceTap = false;
     vy -= 14 * dt;
     const oldPaw = paw;
     paw = Math.max(0, paw - dt);
@@ -565,7 +831,10 @@ async function boot() {
     if (oldPaw > 0.16 && paw <= 0.16) {
       // Stop at the first surface within the paw's swept reach.
       const swipe = world.castShape(
-        prev.clone().setY(prev.y + 0.09),
+        prev
+          .clone()
+          .setY(prev.y + 0.08)
+          .add(new V(-forward.z * side * 0.1, 0, forward.x * side * 0.1)),
         new T.Quaternion(),
         forward,
         new R.Ball(0.105),
@@ -579,14 +848,11 @@ async function boot() {
       if (target?.isDynamic()) {
         const strength = Math.min(
           custom() ? +ui("hit").value : 3,
-          target.mass() * 5,
+          target.mass() * (target.mass() < 0.15 ? 1.12 : 5),
         );
         target.applyImpulseAtPoint(
           forward.clone().setY(0.13).multiplyScalar(strength),
-          prev
-            .clone()
-            .setY(prev.y + 0.09)
-            .addScaledVector(forward, swipe!.toi + 0.09),
+          swipe!.witness1,
           true,
         );
       }
@@ -610,6 +876,7 @@ async function boot() {
       const other = contact.collider?.parent();
       if (
         !other?.isDynamic() ||
+        (other === crate && (brace || blocked)) ||
         pushed.has(other.handle) ||
         Math.abs(n.y) > 0.65
       )
@@ -682,6 +949,11 @@ async function boot() {
     const turn = Math.atan2(-forward.x, -forward.z) - cat.rotation.y;
     cat.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
     const animStart = performance.now();
+    rig.charge = Math.max(0, charge);
+    rig.side = side;
+    rig.brace = brace;
+    rig.lean = motor.lean;
+    rig.turn = motor.turn;
     rig.pose(
       seconds,
       time +
@@ -711,7 +983,13 @@ async function boot() {
         .slerp(new T.Quaternion().copy(p.b.rotation()), f);
     }
 
-    yaw += (desiredYaw - yaw) * (1 - Math.exp(-16 * seconds));
+    if (!ui("bones").checked) {
+      orbit = 0;
+      desiredPitch = 0.5;
+    }
+    yaw +=
+      (motor.heading + motor.turn * 0.065 + orbit - yaw) *
+      (1 - Math.exp(-16 * seconds));
     pitch += (desiredPitch - pitch) * blend;
     const anchor = cat.position.clone().add(new V(0, 0.54, 0));
     const look = new V(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -757,6 +1035,11 @@ async function boot() {
               ? "W　к краю · E　прыгнуть"
               : "E　на метку"
             : "";
+    if (branch >= 0 && !route.length)
+      hint.textContent = "A / D — соседняя ветка · W / S — дальше или обратно";
+    if (climbing || wallNormal)
+      hint.textContent = "A / D + Пробел — в сторону · Пробел — назад";
+    if (brace) hint.textContent = "H + W — толкать";
     hint.hidden = !hint.textContent;
     lines.visible = ui("debug").checked;
     if (lines.visible) {
@@ -799,6 +1082,14 @@ async function boot() {
     Object.assign(window, {
       lab: {
         rig,
+        control: () => ({
+          charge,
+          branch,
+          brace,
+          side,
+          velocity: motor.velocity.length(),
+          transfer,
+        }),
         mode,
         view: () => ({ yaw, boom, pitch }),
         contact: () => !!wallNormal,

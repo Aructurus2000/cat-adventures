@@ -114,6 +114,14 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     for (const l of legs) l.floor = 0;
     tail.forEach((b) => b.rotation.set(0, 0, 0));
   }
+  const controls = {
+    charge: 0,
+    side: 1,
+    brace: 0,
+    lean: 0,
+    turn: 0,
+    support: [0.5, 0.5],
+  };
   function pose(
     dt: number,
     phase: number,
@@ -134,7 +142,9 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       move = Math.min(1, speed * 2),
       push = air < 0.12 && !ground && !grip;
     const crouch =
-      land * 0.46 + (push ? 0.062 * Math.max(0, 1 - air / 0.075) : 0);
+      controls.charge * 0.086 +
+      land * 0.46 +
+      (push ? 0.062 * Math.max(0, 1 - air / 0.075) : 0);
     const damp = 1 - Math.exp(-20 * dt);
     root.position.y =
       0.337 -
@@ -146,15 +156,20 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       ((grip
         ? 1.22
         : ground
-          ? clamp(pitch, -0.32, 0.32)
+          ? controls.brace
+            ? 0.49
+            : clamp(pitch - controls.lean, -0.32, 0.32)
           : clamp(vy * 0.049, -0.32, 0.36)) -
         root.rotation.x) *
       damp;
     root.rotation.z +=
-      (ground ? roll - root.rotation.z : -root.rotation.z) * damp;
+      (ground
+        ? roll - controls.turn * 0.038 - root.rotation.z
+        : -root.rotation.z) * damp;
     chest.rotation.y = 0.065 * move * Math.sin(phase);
     hips.rotation.y = -chest.rotation.y;
     neck.rotation.x = -root.rotation.x * 0.53;
+    head.rotation.y = controls.turn * 0.065;
     head.rotation.x = 0.03 * Math.sin(clock * 2);
     for (let i = 0; i < 4; i++) {
       const t = tail[i],
@@ -208,10 +223,21 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         z = front ? -0.16 : 0.155;
         y = push && !front ? -0.38 : front && vy < 0 ? -0.32 : -0.185;
       }
-      if (i === 2 && paw > 0) {
+      if (front && l.side === controls.side && paw > 0) {
         const reach = clamp(1 - Math.abs(0.155 - paw) / 0.09, 0, 1);
         z = 0.04 - 0.43 * reach;
         y = -0.16 + 0.25 * reach;
+      }
+      if (front && controls.brace) {
+        const contact = new T.Vector3(
+          l.side * 0.12,
+          0.45,
+          -controls.support[i / 2],
+        );
+        cat.localToWorld(contact);
+        upper.parent!.worldToLocal(contact).sub(upper.position);
+        y = contact.y;
+        z = contact.z;
       }
       // Solve in the sagittal plane, keeping elbows caudal and knees cranial.
       const toe = front ? 0.04 : 0.53;
@@ -229,5 +255,5 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     });
     roll = clamp(bank / 0.484, -0.16, 0.16);
   }
-  return { pose, reset, legs, root };
+  return Object.assign(controls, { pose, reset, legs, root });
 }
