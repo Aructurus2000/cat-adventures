@@ -106,6 +106,9 @@ async function boot() {
   for (const x of [7.7, 9.8]) block(x, 0.275, -4.5, 0.16, 0.55, 1.2);
   block(-8, 1.1, -5, 0.48, 0.2, 4, mint);
   block(-8, 0.55, -2.5, 1.2, 1.1, 1);
+  const post = block(1.4, 0.43, 6.5, 0.62, 0.86, 0.32, 0xb57946);
+  for (let i = 0; i < 6; i++)
+    shape(scene, 0xf7cf89, 1.4, 0.17 + i * 0.11, 6.664, 0.62, 0.028, 0.009);
   const cat = new T.Group();
   scene.add(cat);
   const body = world.createRigidBody(
@@ -451,7 +454,113 @@ async function boot() {
     prev.copy(center);
     return true;
   }
+  const habits = ["потягивается", "умывается", "отдыхает", "точит когти"];
+  let quiet = 0,
+    habit = "",
+    age = 0,
+    paused = !document.hasFocus(),
+    choice = 0;
+  function interrupt() {
+    if (habit === habits[2] && posture(false)) resting = false;
+    quiet = age = 0;
+    habit = "";
+  }
+  function safeFloor() {
+    const p = body.translation();
+    for (const dx of [-0.34, 0.34])
+      for (const dz of [-0.34, 0.34]) {
+        const hit = world.castRayAndGetNormal(
+          new R.Ray(new V(p.x + dx, p.y, p.z + dz), new V(0, -1, 0)),
+          0.4,
+          true,
+          undefined,
+          undefined,
+          col,
+        );
+        if (
+          !hit?.collider.parent()?.isFixed() ||
+          hit.normal.y < 0.98 ||
+          Math.abs(hit.toi - (low ? 0.23 : 0.34)) > 0.04
+        )
+          return false;
+      }
+    return true;
+  }
+  function reachable() {
+    const p = new V().copy(body.translation());
+    if (p.distanceTo(post.translation()) > 0.74 || forward.z > -0.98)
+      return false;
+    for (const side of [-0.12, 0.12]) {
+      const hit = world.castShape(
+        p.clone().add(new V(side, 0.175, 0)),
+        new T.Quaternion(),
+        forward,
+        new R.Ball(0.105),
+        0.43,
+        true,
+        undefined,
+        undefined,
+        col,
+      );
+      if (hit?.collider.handle !== post.handle || hit.toi < 0.295) return false;
+      rig.reach = hit.toi + 0.055;
+    }
+    return !world.intersectionWithShape(
+      p.add(new V(0, 0.36, 0)),
+      new T.Quaternion(),
+      new R.Ball(0.26),
+      undefined,
+      undefined,
+      col,
+    );
+  }
+  function idle(seconds: number) {
+    if (
+      paused ||
+      document.hidden ||
+      keys.size ||
+      !ground ||
+      speed > 0.035 ||
+      branch >= 0 ||
+      route.length ||
+      spin ||
+      brace ||
+      paw ||
+      charge >= 0 ||
+      climbing ||
+      used ||
+      land > 0 ||
+      (low && habit !== habits[2])
+    ) {
+      if (habit || quiet) interrupt();
+      return;
+    }
+    if (!habit) {
+      quiet += seconds;
+      if (quiet + 1e-8 < 30) return;
+      if (!safeFloor()) {
+        quiet = 0;
+        return;
+      }
+      const scratch = reachable();
+      const options = scratch ? [3, 1, 0, 2] : [0, 1, 2];
+      habit = habits[options[choice++ % options.length]];
+      if (habit === habits[2]) {
+        posture(true);
+        resting = true;
+      }
+      age = 0;
+    } else {
+      age += seconds;
+      if (!safeFloor() || (habit === habits[3] && !reachable())) interrupt();
+      else if (age >= 4 && habit !== habits[2]) {
+        interrupt();
+        quiet = 18;
+      }
+    }
+  }
   function mode() {
+    if (habit) return habit;
     if (spin > 0) return rolling ? "перекат" : "переворот";
     if (resting) return speed > 0.04 ? "ползёт" : "отдых";
     if (low) return "крадётся";
@@ -480,6 +589,8 @@ async function boot() {
         : "падение";
   }
   function reset() {
+    habit = "";
+    quiet = age = choice = 0;
     heldOnly = false;
     sideRoll = 0;
     low = resting = rolling = flipped = false;
@@ -493,6 +604,7 @@ async function boot() {
     catchPoint = undefined;
     side = 1;
     rig.reset();
+    rig.stretch = rig.wash = rig.scratch = 0;
     air = speed = 0;
     rig.root.rotation.set(0, 0, 0);
     approach = slope = 0;
@@ -536,6 +648,7 @@ async function boot() {
     ArrowRight: "KeyD",
   };
   function down(code: string) {
+    interrupt();
     if (keys.has(code)) return;
     keys.add(code);
     if (code === "KeyR") reset();
@@ -624,13 +737,31 @@ async function boot() {
     if (!e.repeat) down(aliases[e.code] ?? e.code);
   };
   onkeyup = (e) => release(aliases[e.code] ?? e.code);
-  onblur = () => {
+  onfocus = () => {
+    paused = false;
+    quiet = 0;
+  };
+  document.addEventListener("visibilitychange", () => {
+    paused = document.hidden || !document.hasFocus();
+    interrupt();
+  });
+  document.addEventListener("pointerdown", interrupt);
+  document.addEventListener("wheel", interrupt);
+  function clearInput() {
+    interrupt();
     keys.clear();
     sideRoll = 0;
     jump = hit = action = requested = braceTap = false;
     charge = -1;
     brace = blocked = 0;
+  }
+  onblur = () => {
+    paused = true;
+    clearInput();
   };
+  document.addEventListener("pointerlockchange", () => {
+    if (!document.pointerLockElement) clearInput();
+  });
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
   canvas.addEventListener("blur", () => {
@@ -652,6 +783,7 @@ async function boot() {
     }
   };
   document.addEventListener("mousemove", (e) => {
+    if (e.movementX || e.movementY) interrupt();
     if (
       document.pointerLockElement !== canvas &&
       !(e.buttons === 1 && e.target === canvas)
@@ -754,6 +886,7 @@ async function boot() {
         ice,
         ground,
         low,
+        resting,
       );
     }
 
@@ -935,7 +1068,6 @@ async function boot() {
     }
 
     dir.copy(motor.velocity);
-    if (resting) dir.clampLength(0, 0.56);
 
     if (rolling)
       dir
@@ -965,7 +1097,7 @@ async function boot() {
       );
       motor.velocity.copy(intent).multiplyScalar(launch);
       dir.copy(motor.velocity);
-      if (resting) dir.clampLength(0, 0.56);
+
       vy = Math.sqrt(28 * height);
       power = 0;
       branch = -1;
@@ -1171,6 +1303,7 @@ async function boot() {
     acc = Math.min(acc + seconds, 4 * dt);
     while (acc >= dt) {
       step();
+      idle(dt);
       acc -= dt;
     }
   }
@@ -1196,6 +1329,11 @@ async function boot() {
     cat.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
     const animStart = performance.now();
     rig.low = resting ? 2 : low ? 1 : 0;
+    const weight = Math.min(1, age * 3, Math.max(0, (4 - age) * 3));
+    rig.stretch += ((habit === habits[0] ? weight : 0) - rig.stretch) * blend;
+    rig.wash += ((habit === habits[1] ? weight : 0) - rig.wash) * blend;
+    rig.scratch += ((habit === habits[3] ? weight : 0) - rig.scratch) * blend;
+    rig.relax = habit === habits[2] ? Math.min(1, age * 2) : 1;
     rig.curl = spin ? Math.sin((Math.PI * spin) / 0.44) : fold > 0 ? 0.8 : 0;
     rig.charge = Math.max(0, charge);
     rig.side = side;
@@ -1332,8 +1470,10 @@ async function boot() {
       hint.textContent = "C — встать · X — отдых";
     if (low && !resting)
       hint.textContent = "Ctrl + A / D — перекат · C — сменить позу";
-    if (resting) hint.textContent = "WASD — ползти · X — встать";
+    if (resting)
+      hint.textContent = "WASD — ползти · Shift — быстрее · X — встать";
     if (brace) hint.textContent = "H + W — толкать";
+    if (habit) hint.textContent = "";
     hint.hidden = !hint.textContent;
     lines.visible = ui("debug").checked;
     if (lines.visible) {
@@ -1376,7 +1516,15 @@ async function boot() {
     Object.assign(window, {
       lab: {
         rig,
+        idle,
+        choose: (n: number) => {
+          interrupt();
+          choice = n;
+        },
         control: () => ({
+          quiet,
+          habit,
+          age,
           paw,
           low,
           resting,

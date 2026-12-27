@@ -114,3 +114,8 @@ are MIT licensed. The spider demo targets Three 0.169, while this project uses
 2. Add expressive cat actions and object interactions.
 3. Build one playable room with small goals.
 4. Expand the world and progression. Consider NPCs and networking afterwards.
+
+Hold Shift while crawling to accelerate without standing. After 30 active
+seconds without input on broad, level ground, the cat stretches, washes or
+naps. Face the striped post at paw distance to scratch it. Input cancels
+automatic actions. Manual X stays prone. Unfocused time does not count.

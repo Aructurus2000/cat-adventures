@@ -155,6 +155,11 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
   const controls = {
     low: 0,
     curl: 0,
+    stretch: 0,
+    wash: 0,
+    scratch: 0,
+    reach: 0.43,
+    relax: 1,
     tuck: 0,
     gazeYaw: 0,
     charge: 0,
@@ -187,7 +192,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       move = Math.min(1, speed * 2),
       push = air < 0.12 && !ground && !grip;
     const crouch =
-      (controls.low === 2 ? 0.154 : controls.low ? 0.116 : 0) +
+      (controls.low === 2 ? 0.154 * controls.relax : controls.low ? 0.116 : 0) +
       controls.charge * 0.086 +
       land * 0.46 +
       (push ? 0.062 * Math.max(0, 1 - air / 0.075) : 0);
@@ -204,7 +209,9 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         : ground
           ? controls.brace
             ? 0.49
-            : clamp(pitch - controls.lean, -0.32, 0.32)
+            : clamp(pitch - controls.lean, -0.32, 0.32) -
+              0.42 * controls.stretch +
+              0.58 * controls.scratch
           : clamp(vy * 0.049, -0.32, 0.36)) -
         root.rotation.x) *
       damp;
@@ -213,7 +220,10 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         ? roll - controls.turn * 0.038 - root.rotation.z
         : -root.rotation.z) * damp;
     const arch = clamp(
-      crouch * 2.2 + (hang ? 0.18 : climb ? 0.08 : 0) + controls.lean * 0.5,
+      controls.stretch * 0.19 +
+        crouch * 2.2 +
+        (hang ? 0.18 : climb ? 0.08 : 0) +
+        controls.lean * 0.5,
       -0.13,
       0.24,
     );
@@ -254,6 +264,11 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           t.rotation.y) *
         k;
     }
+    const washWave = Math.sin(clock * 8);
+    head.rotation.x -= controls.wash * (0.32 + 0.14 * washWave);
+    head.rotation.y += controls.wash * 0.045 * damp;
+    jaw.rotation.x -= controls.wash * 0.16 * (1 + washWave) * damp;
+    ears[0].rotation.z += controls.wash * 0.28 * damp;
     if (controls.low) {
       neck.rotation.x = -0.67;
       head.rotation.x = 0.58;
@@ -358,6 +373,25 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         z = contact.z;
       }
       if (controls.low === 2 && speed < 0.04) z = front ? 0.065 : -0.055;
+      if (front) {
+        z -= 0.2 * controls.stretch;
+        if (l.side < 0 && controls.wash) {
+          y += (0.075 + 0.065 * washWave - y) * controls.wash;
+          z += (-0.19 - z) * controls.wash;
+        }
+        if (controls.scratch) {
+          point.set(
+            l.side * 0.12,
+            0.52 + l.side * 0.075 * Math.sin(clock * 12),
+            -controls.reach,
+          );
+          cat.localToWorld(point);
+          upper.parent!.worldToLocal(point).sub(upper.position);
+          y += (point.y - y) * controls.scratch;
+          z += (point.z - z) * controls.scratch;
+          l.digits.rotation.x -= controls.scratch * 0.42 * damp;
+        }
+      }
       if (controls.curl) {
         y += (-0.14 - y) * controls.curl;
         z += ((front ? 0.1 : -0.1) - z) * controls.curl;
