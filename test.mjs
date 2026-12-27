@@ -461,12 +461,113 @@ try {
     checks.rest = control().resting && control().low;
     press("KeyD");
     ticks(5);
-    checks.wake = !control().resting && !control().low;
+    checks.crawl = control().resting && control().low && mode() === "ползёт";
     up("KeyD");
+    tap("KeyX");
+    checks.wake = !control().resting && !control().low;
     tap("KeyX");
     reset();
     ticks(12);
     checks.postureReset = !control().low && !control().resting && state();
+    document.querySelector("canvas").focus();
+    for (const [ctrl, k, sign] of [
+      ["ControlLeft", "KeyA", -1],
+      ["ControlRight", "KeyD", 1],
+    ]) {
+      start(0, 5);
+      press(ctrl);
+      ticks(3);
+      press(k);
+      ticks(6);
+      checks[k + "spin"] = control().low && control().spin > 0;
+      up(k);
+      ticks(32);
+      checks[k + "low"] =
+        control().low && sign * body.translation().x > 0.72 && !control().spin;
+      up(ctrl);
+      ticks(4);
+      checks[k + "up"] = !control().low;
+    }
+    start(0, 5);
+    tap("KeyX");
+    press("ControlLeft");
+    press("KeyD");
+    ticks(3);
+    up("KeyD");
+    ticks(35);
+    checks.restRoll =
+      control().resting &&
+      body.translation().x > 0.3 &&
+      body.translation().x < 0.6;
+    reset();
+    ticks(10);
+    press("ControlLeft");
+    ticks(2);
+    dispatchEvent(new Event("blur"));
+    ticks(5);
+    checks.ctrlBlur = !control().low;
+    start(8.75, -3);
+    tap("KeyX");
+    press("KeyW");
+    ticks(146);
+    up("KeyW");
+    ticks(6);
+    tap("KeyX");
+    tap("Space");
+    ticks(6);
+    checks.lowRoof =
+      control().resting &&
+      control().low &&
+      state() &&
+      Math.abs(body.translation().z + 4.5) < 0.35;
+    const perch = (x, y, z) => {
+      reset();
+      body.setTranslation({ x, y, z }, true);
+      ticks(15);
+      press("ControlLeft");
+      ticks(3);
+    };
+    perch(-8, 1.56, -3.4);
+    press("KeyW");
+    ticks(100);
+    checks.beamWalk = state() && body.translation().z < -5;
+    press("KeyD");
+    ticks(36);
+    up("KeyD");
+    ticks(100);
+    metrics.beam = body.translation();
+    checks.beamStop =
+      state() &&
+      Math.abs(body.translation().x + 8) < 0.21 &&
+      body.translation().z < -6.65 &&
+      body.translation().z > -7;
+    up("KeyW");
+    press("KeyS");
+    ticks(25);
+    up("KeyS");
+    checks.reverse = body.translation().z > -6.55;
+    up("ControlLeft");
+    ticks(4);
+    press("KeyD");
+    ticks(70);
+    checks.unprotected = body.translation().y < 0.45;
+    perch(-5, 3.58, -1.92);
+    press("KeyW");
+    ticks(75);
+    checks.branchStop =
+      state() && body.translation().y > 3 && body.translation().z > -2.7;
+    tap("Space");
+    ticks(10);
+    checks.edgeJump = !control().low && body.translation().y > 3.95;
+    reset();
+    ticks(8);
+    press("ControlLeft");
+    press("KeyA");
+    ticks(5);
+    reset();
+    ticks(10);
+    checks.resetLowRoll =
+      !control().spin && !control().low && body.translation().x === 0;
     return { checks, metrics };
   });
   await page.keyboard.press("r");
@@ -484,6 +585,27 @@ try {
       { timeout: 2000 },
     );
     await page.waitForTimeout(300);
+  }
+  for (const [ctrl, k, sign] of [
+    ["ControlLeft", "a", -1],
+    ["ControlRight", "d", 1],
+  ]) {
+    await page.keyboard.down(ctrl);
+    await page.keyboard.press(k);
+    await page.waitForFunction(() => window.lab.control().spin > 0, null, {
+      timeout: 1500,
+    });
+    await page.waitForFunction(() => window.lab.control().spin === 0);
+    assert(
+      await page.evaluate(
+        (s) =>
+          window.lab.control().low && window.lab.body.translation().x * s > 0.7,
+        sign,
+      ),
+    );
+    await page.keyboard.up(ctrl);
+    await page.keyboard.press("r");
+    await page.waitForFunction(() => window.lab.state());
   }
   await page.mouse.move(710, 350, { steps: 5 });
   await page.waitForFunction(
@@ -630,6 +752,19 @@ try {
     );
     window.lab.reset();
     checks.reset = bones.every((b) => b.quaternion.w === 1);
+    rig.low = 2;
+    const pose = (dt, phase, speed) =>
+      rig.pose(dt, phase, speed, true, false, false, 0, 0, 0, 0, 0, false);
+    pose(1.5, 0, 0);
+    checks.blink = bone("eye").scale.y < 0.15;
+    pose(0.5, 0, 0);
+    checks.open = bone("eye").scale.y > 0.95;
+    pose(0.016, 0.5, 0.5);
+    const planted = left.anchor.clone();
+    pose(0.016, 0.6, 0.5);
+    checks.anchor = left.planted && planted.distanceTo(left.anchor) < 1e-6;
+    pose(0.016, 4.5, 0.5);
+    checks.swing = !left.planted;
     return { checks, count: bones.length };
   });
   console.log(anatomy);

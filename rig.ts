@@ -120,6 +120,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       c,
       front,
       side,
+      anchor: new T.Vector3(),
+      planted: false,
       floor: 0,
     };
   });
@@ -138,7 +140,10 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     down = new T.Vector3(0, -1, 0);
   function reset() {
     clock = probe = roll = 0;
-    for (const l of legs) l.floor = 0;
+    for (const l of legs) {
+      l.floor = 0;
+      l.planted = false;
+    }
     helper.bones.forEach((b) => b.rotation.set(0, 0, 0));
     controls.gazeYaw =
       controls.turn =
@@ -222,6 +227,12 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     head.rotation.y +=
       (controls.turn * 0.05 - chest.rotation.y - head.rotation.y) * damp;
     eyes.forEach((eye, i) => {
+      const calm =
+        ground && speed < 0.04 && !paw && !controls.curl && !controls.brace;
+      const blink = calm
+        ? Math.max(0, 1 - Math.abs((clock % 4.8) - 1.5) / 0.44)
+        : 0;
+      eye.scale.y = 1 - 0.94 * blink * blink;
       eye.rotation.y += (controls.turn * 0.015 - eye.rotation.y) * damp;
       const ear = ears[i];
       ear.rotation.x += ((grip ? 0.22 : -crouch * 3) - ear.rotation.x) * damp;
@@ -279,12 +290,30 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           : swing * move * 0.28) -
           l.digits.rotation.x) *
         damp;
+      if (
+        !ground ||
+        !controls.low ||
+        speed < 0.04 ||
+        swing > 0 ||
+        controls.curl
+      )
+        l.planted = false;
       if (ground) {
         const parent = upper.parent!;
         point.copy(upper.position);
         point.z += z;
         parent.localToWorld(point);
-        const targetY = cat.position.y + 0.026 + swing * move * 0.092;
+        // Keep slow stance targets in world coordinates until lift or overreach.
+        if (controls.low && speed > 0.04 && !swing && !controls.curl) {
+          if (!l.planted || point.distanceToSquared(l.anchor) > 0.24 ** 2)
+            l.anchor.copy(point);
+          l.planted = true;
+          point.copy(l.anchor);
+        }
+        const targetY =
+          cat.position.y +
+          0.026 +
+          swing * move * (controls.low ? 0.046 : 0.092);
         if (sample) {
           point.y = cat.position.y + 0.39;
           const hit = world.castRay(
@@ -328,7 +357,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         y = contact.y;
         z = contact.z;
       }
-      if (controls.low === 2) z = front ? 0.065 : -0.055;
+      if (controls.low === 2 && speed < 0.04) z = front ? 0.065 : -0.055;
       if (controls.curl) {
         y += (-0.14 - y) * controls.curl;
         z += ((front ? 0.1 : -0.1) - z) * controls.curl;
