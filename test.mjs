@@ -436,7 +436,7 @@ try {
     ticks(32);
     checks.rollWall =
       body.translation().z > -1.52 && body.translation().z < -1.4;
-    start(7.5, -3);
+    start(8.75, -3);
     press("KeyW");
     ticks(40);
     checks.ceiling = body.translation().z > -3.7;

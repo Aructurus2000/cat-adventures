@@ -101,9 +101,9 @@ async function boot() {
   block(-5, 0.3, -4, 1, 0.6, 1);
   block(-5, 0.6, -6, 1, 1.2, 1);
   // East practice lane: hurdle, roll-out, low bench.
-  block(7.5, 0.16, 2, 2, 0.32, 0.38, 0xffba56);
-  block(7.5, 0.61, -4.5, 2.4, 0.12, 1.2, mint);
-  for (const x of [6.4, 8.6]) block(x, 0.275, -4.5, 0.16, 0.55, 1.2);
+  block(8.75, 0.16, 2, 2, 0.32, 0.38, 0xffba56);
+  block(8.75, 0.61, -4.5, 2.4, 0.12, 1.2, mint);
+  for (const x of [7.7, 9.8]) block(x, 0.275, -4.5, 0.16, 0.55, 1.2);
   const cat = new T.Group();
   scene.add(cat);
   const body = world.createRigidBody(
@@ -1219,7 +1219,7 @@ async function boot() {
         prev.distanceTo(crate.translation()) < 1.2
           ? "H — толчок · H + W — упор"
           : "ЛКМ / ПКМ — лапы";
-    if (Math.abs(prev.x - 7.5) < 1.15)
+    if (Math.abs(prev.x - 8.75) < 1.15)
       hint.textContent =
         prev.z > 2
           ? "Shift + W → Пробел через барьер"
@@ -1228,7 +1228,7 @@ async function boot() {
             : prev.z > -5.5
               ? "C — пригнуться под скамейкой"
               : "X — отдых";
-    if (low && !resting && Math.abs(prev.x - 7.5) < 1.15 && prev.z < -5.5)
+    if (low && !resting && Math.abs(prev.x - 8.75) < 1.15 && prev.z < -5.5)
       hint.textContent = "C — встать · X — отдых";
     if (resting) hint.textContent = "X или движение — встать";
     if (brace) hint.textContent = "H + W — толкать";
