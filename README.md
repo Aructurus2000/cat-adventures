@@ -1,7 +1,7 @@
 # Cat Adventures
 
 A third-person cat game built with TypeScript, Three.js and Rapier.
-A kinematic capsule handles stairs and slopes at 60 Hz. In the training sandbox, nineteen dynamic bodies
+A kinematic capsule handles stairs and slopes at 60 Hz. In the training sandbox, twenty-five dynamic bodies
 respond to paw impulses. Rendering interpolates between simulation steps.
 
 Use Node 22.13+, run `npm ci` and `npm run dev`, then open the local URL.
@@ -130,12 +130,12 @@ are MIT licensed. The spider demo targets Three 0.169, while this project uses
 Hold Shift while crawling to accelerate without standing. After 30 active
 seconds without input on broad, level ground, the cat stretches, washes or
 naps. Face the striped post at paw distance to scratch it. Input cancels
-automatic actions. Manual X stays prone. Unfocused time does not count.
+automatic actions. Manual X stays prone. Hidden tabs pause the timer.
 
 ## Living sandbox (?lab)
 
 The action button previews the next idle pose on stable ground. Stop on
-the orange patch for a nap. Press E in the puddle to drink. Crawl through
+the orange patch for a nap. Press E facing the blue bowl to drink. Crawl through
 the blue tunnel with X, jump into the open carton with Space, or swipe
 the cup and parcel off the back shelf. Hard impacts leave a dent or six
 temporary visual fragments. Beyond the stairs, E catches the mouse at
@@ -145,3 +145,18 @@ Design references only, implemented independently without imported assets or cod
 - [Procedural Animals](https://github.com/majidmanzarpour/threejs-procedural-animals/tree/main/src/species/cat) for the ten-link tail, whiskers and grooming
 - [Yuka](https://github.com/Mugen87/yuka) for wander and flee steering
 - [Rapier](https://rapier.rs/docs/user_guides/javascript/advanced_collision_detection_js/) for contact impulses
+
+### Care and materials update
+
+Face a bowl on the right and tap E. Three servings of food and six
+drinks are available. E refills empty bowls. The small treat is single-use.
+Satiety and hydration are informational. Stand on the warm cushion to
+knead with E, or stand sideways next to the ringed post to rub against it.
+E picks up and drops the striped rubber ball. Losing support releases it.
+Use F/G on the wooden dominoes behind the swing gate. The metal can
+dents visually on a hard impact. R restores everything.
+
+Independent implementations inspired by [Pet Simulator](https://github.com/Vuena/godot-pet-simulator-template)
+for portions and needs, [Cheapwater](https://github.com/mqnc/cheapwater) and
+[analytic water shaders](https://github.com/boona13/threejs-grass-water-shaders)
+for localized wave effects. No code or assets imported.

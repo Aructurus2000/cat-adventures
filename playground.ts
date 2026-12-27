@@ -1,3 +1,4 @@
+import { care } from "./care";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
 const V = T.Vector3;
@@ -98,22 +99,7 @@ export function playground(
     1,
     new T.TorusGeometry(0.84, 0.04, 6, 28),
   ).rotation.x = Math.PI / 2;
-  piece(scene, 0x389cd6, 2, 0.015, 2, 2, 0.025, 2);
-  const ripple = piece(
-    scene,
-    0xb4ffff,
-    2,
-    0.033,
-    2,
-    1,
-    1,
-    1,
-    new T.TorusGeometry(1, 0.024, 5, 24),
-  );
-  ripple.rotation.x = Math.PI / 2;
-  const drops = Array.from({ length: 6 }, () =>
-    piece(scene, 0x68eaff, 2, 0, 2, 0.04, 0.08, 0.04),
-  );
+  const station = care(scene, world, col, prop, props, impact);
   const mouse = new T.Group();
   scene.add(mouse);
   piece(mouse, 0x805970, 0, 0, 0, 0.23, 0.19, 0.38);
@@ -129,10 +115,7 @@ export function playground(
     mouseShape = new R.Ball(0.092);
   let held = false,
     t = 0,
-    turn = 0,
-    splash = 1,
-    drink = 0,
-    wet = false;
+    turn = 0;
   function clear(p: T.Vector3, v: T.Vector3, d: number) {
     return !world.castShape(
       p,
@@ -151,7 +134,8 @@ export function playground(
     dir.subVectors(mouse.position, p);
     return clear(p, dir.normalize(), p.distanceTo(mouse.position));
   }
-  function interact(p: T.Vector3) {
+  function interact(p: T.Vector3, f: T.Vector3) {
+    if (station.carrying) return station.interact(p, f);
     if (held) {
       held = false;
       turn = 0;
@@ -161,11 +145,7 @@ export function playground(
       held = true;
       return true;
     }
-    if (near(p, 2, 2, 0.73)) {
-      drink = 2;
-      return true;
-    }
-    return false;
+    return station.interact(p, f);
   }
   function chase(p: T.Vector3, dt: number) {
     const a = mouse.position;
@@ -264,40 +244,21 @@ export function playground(
     return peak / b.mass();
   }
   function reset() {
-    held = wet = false;
-    t = turn = life = drink = 0;
-    splash = 1;
+    station.reset();
+    held = false;
+    t = turn = life = 0;
     mouse.position.set(0, 0.116, -6.5);
     mouse.scale.setScalar(1);
     cup.setEnabled(true);
     ceramic.visible = true;
     card.scale.copy(original);
     crease.visible = false;
-    for (const m of [...bits, ...drops, ripple]) m.visible = false;
+    for (const m of bits) m.visible = false;
   }
   reset();
   function tick(p: T.Vector3, dt: number) {
     t += dt;
     chase(p, dt);
-    drink = Math.max(0, drink - dt);
-    const water = near(p, 2, 2, 0.98);
-    if (water && (!wet || (drink && splash > 0.65))) {
-      splash = 0;
-      ripple.position.set(p.x, 0.04, p.z);
-    }
-    wet = water;
-    splash += dt;
-    ripple.visible = splash < 0.7;
-    ripple.scale.setScalar(splash);
-    drops.forEach((m, i) => {
-      m.visible = splash < 0.44;
-      if (m.visible)
-        m.position.set(
-          ripple.position.x + splash * Math.cos(i),
-          0.035 + 5 * splash * (0.44 - splash),
-          ripple.position.z + splash * Math.sin(i),
-        );
-    });
     if (ceramic.visible && !cup.isSleeping() && impact(cup) > 2.08) {
       origin.copy(cup.translation());
       cup.setEnabled(false);
@@ -329,14 +290,14 @@ export function playground(
     tick,
     warm,
     interact,
-    cancel: () => {
-      drink = 0;
-    },
-    drinking: () => drink > 0,
-    hint(p: T.Vector3) {
+    station,
+    cancel: station.cancel,
+    hint(p: T.Vector3, f: T.Vector3) {
+      if (station.carrying) return station.hint(p, f);
       if (held) return "Мышка поймана · E отпустить";
       if (catchable(p)) return "E поймать мышку";
-      if (near(p, 2, 2, 0.73)) return drink ? "Пьёт воду" : "E пить";
+      const help = station.hint(p, f);
+      if (help) return help;
       if (warm(p)) return "Тепло · остановись на 3 секунды";
       if (Math.abs(p.x + 5) < 1.15 && Math.abs(p.z - 6.9) < 2.6)
         return "Труба · X и WASD";

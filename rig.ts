@@ -170,6 +170,9 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     curl: 0,
     stretch: 0,
     drink: 0,
+    knead: 0,
+    rub: 0,
+    bite: 0,
     sun: 0,
     wash: 0,
     scratch: 0,
@@ -208,6 +211,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       push = air < 0.12 && !ground && !grip;
     const crouch =
       (controls.low === 2 ? 0.154 * controls.relax : controls.low ? 0.116 : 0) +
+      controls.drink * 0.093 +
+      controls.knead * 0.035 +
       controls.charge * 0.086 +
       land * 0.46 +
       (push ? 0.062 * Math.max(0, 1 - air / 0.075) : 0);
@@ -226,14 +231,19 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
             ? 0.49
             : clamp(pitch - controls.lean, -0.32, 0.32) -
               0.53 * controls.stretch -
-              controls.drink * 0.24 +
+              controls.drink * 0.39 +
               0.58 * controls.scratch
           : clamp(vy * 0.049, -0.32, 0.36)) -
         root.rotation.x) *
       damp;
     root.rotation.z +=
       (ground
-        ? roll + controls.sun * 0.96 - controls.turn * 0.038 - root.rotation.z
+        ? roll +
+          controls.rub * 0.19 +
+          controls.knead * 0.045 * Math.sin(clock * 8) +
+          controls.sun * 0.96 -
+          controls.turn * 0.038 -
+          root.rotation.z
         : -root.rotation.z) * damp;
     const arch = clamp(
       controls.stretch * 0.19 +
@@ -258,7 +268,13 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       const blink = calm
         ? Math.max(0, 1 - Math.abs((clock % 4.8) - 1.5) / 0.44)
         : 0;
-      eye.scale.y = 1 - 0.94 * blink * blink;
+      eye.scale.y =
+        1 -
+        0.94 *
+          Math.max(
+            blink * blink,
+            controls.knead * Math.max(0, Math.sin(clock * 4)) ** 6,
+          );
       eye.rotation.y += (controls.turn * 0.015 - eye.rotation.y) * damp;
       const ear = ears[i];
       ear.rotation.x += ((grip ? 0.22 : -crouch * 3) - ear.rotation.x) * damp;
@@ -287,6 +303,11 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         sign * (0.25 + 0.18 * controls.wash + 0.12 * Math.sin(clock * 3 + i));
       w.rotation.z = sign * (((i % 3) - 1) * 0.21 + 0.09 * controls.scratch);
     });
+    head.rotation.z = controls.rub * (0.34 + 0.18 * Math.sin(clock * 5));
+    head.rotation.y -=
+      controls.rub * (0.44 + 0.13 * Math.cos(clock * 5)) * damp;
+    neck.rotation.x += controls.rub * 0.12 * Math.sin(clock * 5);
+    jaw.rotation.x -= controls.bite * 0.38 * damp;
     head.rotation.x -= controls.drink * (0.68 + 0.12 * washWave);
     jaw.rotation.x -= controls.drink * 0.36 * (1 + washWave) * damp;
 
@@ -400,6 +421,12 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       if (controls.low === 2 && speed < 0.04) z = front ? 0.065 : -0.055;
       if (front) {
         z -= 0.2 * controls.stretch;
+        if (controls.knead) {
+          const lift = 0.5 + 0.5 * l.side * Math.sin(clock * 8);
+          y += controls.knead * (0.04 + 0.095 * lift);
+          z -= controls.knead * (0.05 + 0.04 * lift);
+          l.digits.rotation.x -= controls.knead * 0.32 * lift * damp;
+        }
         if (l.side < 0 && controls.wash) {
           y += (0.11 + 0.085 * washWave - y) * controls.wash;
           z += (-0.225 - z) * controls.wash;
@@ -441,5 +468,5 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     });
     roll = clamp(bank / 0.484, -0.16, 0.16);
   }
-  return Object.assign(controls, { pose, reset, legs, root });
+  return Object.assign(controls, { pose, reset, legs, root, jaw });
 }

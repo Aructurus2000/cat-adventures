@@ -621,7 +621,7 @@ async function boot() {
   function reset() {
     room?.reset();
     lab?.reset();
-    rig.sun = rig.drink = 0;
+    rig.rub = rig.knead = rig.bite = rig.sun = rig.drink = 0;
     habit = "";
     quiet = age = choice = 0;
     heldOnly = false;
@@ -1077,7 +1077,7 @@ async function boot() {
       !jump &&
       (requested || scan-- <= 0)
     ) {
-      if (requested && lab?.interact(prev)) {
+      if (requested && lab?.interact(prev, forward)) {
         requested = false;
         ring.visible = false;
         return;
@@ -1374,7 +1374,14 @@ async function boot() {
         step();
         room?.tick(body.translation(), ground);
         lab?.tick(prev, dt);
-        idle(dt);
+        lab?.station.tick(
+          prev,
+          forward,
+          dt,
+          ground && !route.length && !rolling && !low && !climbing,
+          paw,
+        );
+        if (!lab?.station.busy) idle(dt);
       }
       acc -= dt;
     }
@@ -1403,7 +1410,10 @@ async function boot() {
     const animStart = performance.now();
     rig.sun +=
       ((habit === habits[2] && lab?.warm(prev) ? 1 : 0) - rig.sun) * blend;
-    rig.drink += ((lab?.drinking() ? 1 : 0) - rig.drink) * blend;
+    rig.drink += ((lab?.station.eating ? 1 : 0) - rig.drink) * blend;
+    rig.knead += ((lab?.station.knead ? 1 : 0) - rig.knead) * blend;
+    rig.rub += ((lab?.station.rub ?? 0) - rig.rub) * blend;
+    rig.bite += ((lab?.station.carrying ? 1 : 0) - rig.bite) * blend;
     rig.low = resting ? 2 : low ? 1 : 0;
     const weight = Math.min(1, age * 3, Math.max(0, (4 - age) * 3));
     rig.stretch += ((habit === habits[0] ? weight : 0) - rig.stretch) * blend;
@@ -1475,6 +1485,7 @@ async function boot() {
         .slerp(new T.Quaternion().copy(p.b.rotation()), f);
     }
 
+    lab?.station.follow(rig.jaw);
     yaw += (desiredYaw - yaw) * (1 - Math.exp(-20 * seconds));
     pitch += (desiredPitch - pitch) * blend;
     const inTube =
@@ -1564,7 +1575,7 @@ async function boot() {
     if (room && !route.length && ground && !low && !brace)
       hint.textContent = room.hint(prev) || hint.textContent;
     if (lab && ground && !route.length)
-      hint.textContent = lab.hint(prev) || hint.textContent;
+      hint.textContent = lab.hint(prev, forward) || hint.textContent;
     if (habit) hint.textContent = "";
     if (lab)
       ui("clock").textContent =
