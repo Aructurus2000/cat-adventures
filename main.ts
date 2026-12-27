@@ -131,19 +131,29 @@ async function boot() {
   ctrl.enableAutostep(0.21, 0.14, false);
   ctrl.enableSnapToGround(0.19);
   ctrl.setApplyImpulsesToDynamicBodies(false);
+  block(5, 0.15, 5, 2, 0.3, 0.65, 0x83674d);
   const props = [
     [-1, 4, 0.5],
     [1, 4, 3],
     [-3, 3, 0.4],
     [3, 3, 2],
+    [5, 5, 0.35, 0.51],
+    [4.4, 5, 0.45, 0.51],
+    [5.6, 5, 0.55, 0.51],
+    [7, 3, 0.8, 0.21],
+    [7, 3, 0.6, 0.62],
+    [7, 3, 0.4, 1.03],
+    [7.6, 3, 4, 0.21],
+    [6.3, 3, 0.5, 0.21],
+    [6.8, 5, 0.32, 0.22],
   ]
     .slice(0, 40)
-    .map(([x, z, m], i) => {
-      const sphere = i > 1,
-        start = new V(x, 1, z);
+    .map(([x, z, m, y = 1], i) => {
+      const sphere = i === 2 || i === 3 || i === 12,
+        start = new V(x, y, z);
       const b = world.createRigidBody(
         R.RigidBodyDesc.dynamic()
-          .setTranslation(x, 1, z)
+          .setTranslation(x, y, z)
           .setCanSleep(true)
           .setCcdEnabled(m < 1),
       );
@@ -154,7 +164,7 @@ async function boot() {
         )
           .setMass(m)
           .setRestitution(sphere ? 0.72 : 0.1)
-          .setFriction(0.55),
+          .setFriction(sphere ? 0.32 : 0.52),
         b,
       );
       return {
@@ -166,7 +176,7 @@ async function boot() {
           scene,
           m < 1 ? 0xffbc43 : 0x4956ac,
           x,
-          1,
+          y,
           z,
           0.4,
           0.4,
@@ -175,6 +185,38 @@ async function boot() {
         ),
       };
     });
+
+  const pivot = world.createRigidBody(
+    R.RigidBodyDesc.fixed().setTranslation(6.5, 0.54, 0),
+  );
+  const startDoor = new V(7.25, 0.54, 0);
+  const door = world.createRigidBody(
+    R.RigidBodyDesc.dynamic()
+      .setTranslation(7.25, 0.54, 0)
+      .setAngularDamping(2),
+  );
+  world.createCollider(
+    R.ColliderDesc.cuboid(0.75, 0.49, 0.05).setMass(1.3),
+    door,
+  );
+  const hinge = world.createImpulseJoint(
+    R.JointData.revolute(new V(), new V(-0.75, 0, 0), new V(0, 1, 0)),
+    pivot,
+    door,
+    true,
+  ) as R.RevoluteImpulseJoint;
+  hinge.setLimits(-1.45, 1.45);
+  shape(scene, slate, 6.46, 0.6, 0, 0.09, 1.2, 0.12);
+  props.push({
+    b: door,
+    start: startDoor,
+    prev: startDoor.clone(),
+    q: new T.Quaternion(),
+    mesh: shape(scene, mint, 7.25, 0.54, 0, 1.5, 0.98, 0.1),
+  });
+  let approach = 0,
+    releaseLock = false,
+    slope = 0;
   world.step();
   const keys = new Set<string>(),
     prev = new V(0, 0.36, 5),
@@ -268,6 +310,9 @@ async function boot() {
         : "падение";
   }
   function reset() {
+    approach = slope = 0;
+    releaseLock = false;
+    dir.setScalar(0);
     desiredYaw = 0;
     pitch = desiredPitch = 0.5;
     boom = 4.4;
@@ -349,20 +394,65 @@ async function boot() {
         undefined,
         (c) => !!c.parent()?.isFixed(),
       )?.collider.handle === trunk.handle;
-    if (action && !route.length) {
-      if (climbing) {
+
+    const straight =
+      key("KeyW") &&
+      !key("KeyA") &&
+      !key("KeyD") &&
+      !key("KeyS") &&
+      gaze.z < -0.94;
+    if (!key("KeyW")) releaseLock = false;
+    approach =
+      straight && !releaseLock && !used ? Math.min(6, approach + 1) : 0;
+    if (!route.length) {
+      if (
+        climbing &&
+        (jump ||
+          action ||
+          key("KeyA") ||
+          key("KeyD") ||
+          (!straight && !key("KeyS")))
+      ) {
         climbing = false;
+        releaseLock = true;
+        approach = 0;
         vy = 0;
-      } else if (treeNear) {
-        climbing = true;
-        ground = false;
-        vy = 0;
-        kick.setScalar(0);
-      } else if (wallNormal && !used && !ground) {
+        if (jump) {
+          kick.set(0, 0, tuning.kick);
+          vy = 5.5;
+          used = true;
+          forward.set(0, 0, 1);
+          jump = false;
+        }
+      } else if (wallNormal && (jump || action) && !used && !ground) {
         kick.copy(wallNormal).multiplyScalar(tuning.kick);
         vy = 5.5;
         used = true;
         forward.copy(wallNormal);
+        jump = false;
+      } else if (!climbing && approach === 6 && !jump) {
+        if (
+          treeNear &&
+          prev.z <= 2.77 &&
+          planner.clear(prev, new V(-5, prev.y + 0.04, 2.74))
+        ) {
+          climbing = true;
+          ground = false;
+          vy = 0;
+          kick.setScalar(0);
+        } else if (
+          Math.abs(prev.x - 5) < 0.8 &&
+          prev.z >= 2.1 &&
+          prev.z < 2.22 &&
+          prev.y < 1.31
+        ) {
+          const path = ledge(world, prev, gaze, shelf, planner.clear);
+          if (path.length) {
+            route = path;
+            grabbing = true;
+            forward.copy(gaze);
+          }
+        }
       }
     }
     action = false;
@@ -378,6 +468,7 @@ async function boot() {
       if (next.y >= 2.92) {
         climbing = false;
         grabbing = false;
+        releaseLock = true;
         for (let i = 1; i <= 36; i++)
           route.push(prev.clone().lerp(new V(-5, 2.9, 1.18), i / 36));
       } else if (dy < 0 && next.y <= 0.36) climbing = false;
@@ -440,18 +531,33 @@ async function boot() {
     paw = Math.max(0, paw - dt);
     if (hit && !paw) {
       paw = 0.22;
-      for (const p of props) {
-        const delta = p.prev.clone().sub(prev);
-        if (delta.length() < 1.12 && delta.normalize().dot(forward) > 0.55) {
-          p.b.applyImpulse(
-            forward
-              .clone()
-              .setY(0.22)
-              .multiplyScalar(custom() ? +ui("hit").value : 3),
-            true,
-          );
-          break;
-        }
+
+      // Stop at the first surface within the paw's swept reach.
+      const swipe = world.castShape(
+        prev.clone().setY(prev.y + 0.09),
+        new T.Quaternion(),
+        forward,
+        new R.Ball(0.105),
+        0.75,
+        true,
+        undefined,
+        undefined,
+        col,
+      );
+      const target = swipe?.collider.parent();
+      if (target?.isDynamic()) {
+        const strength = Math.min(
+          custom() ? +ui("hit").value : 3,
+          target.mass() * 5,
+        );
+        target.applyImpulseAtPoint(
+          forward.clone().setY(0.13).multiplyScalar(strength),
+          prev
+            .clone()
+            .setY(prev.y + 0.09)
+            .addScaledVector(forward, swipe!.toi + 0.09),
+          true,
+        );
       }
     }
     jump = hit = false;
@@ -462,6 +568,33 @@ async function boot() {
     });
     const move = ctrl.computedMovement();
 
+    // Resolve each closing contact once, independently of the number of slide iterations.
+    const pushed = new Set<number>();
+    slope = 0;
+    for (let i = 0; i < ctrl.numComputedCollisions(); i++) {
+      const contact = ctrl.computedCollision(i);
+      if (!contact) continue;
+      const n = new V().copy(contact.normal1);
+      if (n.y > 0.75) slope = Math.atan2(-n.dot(forward), n.y);
+      const other = contact.collider?.parent();
+      if (
+        !other?.isDynamic() ||
+        pushed.has(other.handle) ||
+        Math.abs(n.y) > 0.65
+      )
+        continue;
+      const toward = n.setY(0).normalize().negate();
+      const closing =
+        dir.dot(toward) - new V().copy(other.linvel()).dot(toward);
+      if (closing <= 0 || dir.dot(toward) <= 0) continue;
+      pushed.add(other.handle);
+      const impulse = Math.min(0.32, closing / (1 / 3.5 + 1 / other.mass()));
+      other.applyImpulseAtPoint(
+        toward.multiplyScalar(impulse),
+        contact.witness1,
+        true,
+      );
+    }
     const wasGround = ground;
     ground = ctrl.computedGrounded();
     if (ground) {
@@ -519,7 +652,8 @@ async function boot() {
     const grip = climbing || mode() === "хват" || mode() === "подъём";
     cat.rotation.order = "YXZ";
     cat.rotation.x +=
-      ((grip ? 0.78 : ground ? 0 : used ? 0.33 : vy * 0.032) - cat.rotation.x) *
+      ((grip ? 0.78 : ground ? slope : used ? 0.33 : vy * 0.032) -
+        cat.rotation.x) *
       blend;
     cat.scale.y = 1 - land * 0.8;
     legs.forEach((l, i) => {
@@ -534,7 +668,11 @@ async function boot() {
             : front
               ? 0.65
               : -0.55;
-      l.position.y = grip && front ? 0.31 : 0.135;
+      l.position.y =
+        grip && front
+          ? 0.31
+          : 0.135 +
+            (ground && dir.lengthSq() ? 0.044 * Math.max(0, stride) : 0);
     });
     tail.rotation.z = 0.24 * Math.sin(now * 0.004);
     for (const p of props) {
@@ -576,14 +714,14 @@ async function boot() {
     ui("motion").textContent = mode();
     const hint = ui("hint");
     hint.textContent = climbing
-      ? "W / S　вверх и вниз　·　Q　отпустить"
+      ? "W / S　вверх и вниз · Пробел　отскок · Q　отпустить"
       : treeNear
-        ? "Q　на дерево"
+        ? "Удерживайте W　на дерево"
         : wallNormal
-          ? "Q　оттолкнуться"
+          ? "Пробел　оттолкнуться"
           : ring.visible
             ? kind === "ledge"
-              ? "E　зацепиться"
+              ? "W　к краю · E　прыгнуть"
               : "E　на метку"
             : "";
     hint.hidden = !hint.textContent;
@@ -609,7 +747,9 @@ async function boot() {
         renderer.info.render.calls +
         " calls\nТела " +
         props.filter((p) => !p.b.isSleeping()).length +
-        "/4   " +
+        "/" +
+        props.length +
+        "   " +
         mode() +
         "\nXYZ " +
         cat.position

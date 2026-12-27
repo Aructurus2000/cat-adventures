@@ -93,7 +93,6 @@ try {
     ticks(5);
     checks.resetHang = !flying() && state();
     start(-5, 2.8);
-    press("KeyQ");
     press("KeyW");
     ticks(40);
     checks.tree = mode() === "лазанье" && body.translation().y > 1;
@@ -101,14 +100,13 @@ try {
     ticks(45);
     checks.release = state() && body.translation().y < 0.4;
     start(-5, 2.8);
-    press("KeyQ");
     press("KeyW");
-    ticks(95);
+    ticks(101);
     dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW" }));
     ticks(52);
     checks.branch = state() && body.translation().y > 2.8;
     start(-5, 2.8);
-    press("KeyQ");
+    press("KeyW");
     ticks(15);
     reset();
     ticks(10);
@@ -118,7 +116,7 @@ try {
     press("Space");
     ticks(10);
     checks.contact = contact();
-    press("KeyQ");
+    press("Space");
     ticks(6);
     checks.kick = mode() === "отскок" && body.translation().z > -1.2;
     ticks(12);
@@ -129,6 +127,70 @@ try {
     reset();
     ticks(10);
     checks.resetKick = state() && body.translation().z === 5;
+    const up = (code) => dispatchEvent(new KeyboardEvent("keyup", { code }));
+    start(-5, 2.8);
+    press("KeyD");
+    ticks(15);
+    checks.passBy = state() && mode() !== "лазанье";
+    start(-5, 3.3);
+    press("KeyW");
+    ticks(40);
+    up("KeyW");
+    ticks(40);
+    checks.drop = state() && body.translation().y < 0.4;
+    press("KeyW");
+    ticks(20);
+    checks.regrab = mode() === "лазанье";
+    press("Space");
+    ticks(10);
+    checks.treeKick = mode() === "отскок" && body.translation().z > 3.1;
+    start(5, 3);
+    press("KeyW");
+    ticks(50);
+    checks.walkGrab = mode() === "хват";
+    start(5, 3);
+    press("KeyW");
+    press("Space");
+    ticks(26);
+    checks.airGrab = flying();
+    start(5, 2.14);
+    press("KeyD");
+    ticks(10);
+    checks.passShelf = !flying();
+    const push = (x, i) => {
+      start(x, 4.95);
+      ticks(70);
+      press("KeyW");
+      ticks(32);
+      return 4 - props[i].b.translation().z;
+    };
+    const light = push(-1, 0),
+      heavy = push(1, 1);
+    checks.push = light > 0.2 && heavy >= 0 && heavy < light;
+    start(5, 5.75);
+    ticks(60);
+    press("KeyF");
+    ticks(45);
+    checks.sweep =
+      props[4].b.translation().y < 0.28 && props[4].b.translation().z < 4.5;
+    start(5, 6.3);
+    ticks(60);
+    press("KeyF");
+    ticks(20);
+    checks.range = Math.abs(props[4].b.translation().z - 5) < 0.02;
+    start(7.65, 1);
+    press("KeyW");
+    ticks(45);
+    checks.hinge = Math.abs(props.at(-1).b.rotation().y) > 0.1;
+    reset();
+    checks.allReset = props.every(
+      (p) => p.start.distanceTo(p.b.translation()) < 0.02,
+    );
+    ticks(300);
+    checks.sleep = props.filter((p) => p.b.isSleeping()).length >= 10;
+    checks.stable =
+      props[9].b.translation().y > 0.93 &&
+      props.every((p) => Math.abs(p.b.linvel().y) < 0.1);
     return checks;
   });
   await page.mouse.move(500, 300);
