@@ -209,6 +209,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     tuck: 0,
     gazeYaw: 0,
     charge: 0,
+    tapSide: 1,
     side: 1,
     brace: 0,
     lean: 0,
@@ -555,7 +556,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       }
       if (controls.low === 2 && speed < 0.04) z = front ? 0.065 : -0.055;
       if (front) {
-        if (l.side === 1) {
+        if (l.side === controls.tapSide) {
           y += controls.tap * 0.13;
           z -= controls.tap * 0.19;
         }

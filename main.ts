@@ -591,7 +591,8 @@ async function boot() {
       quiet += seconds;
       const hot = lab?.warm(body.translation());
       const fed = mind?.meal;
-      if (!fed && quiet + 1e-8 < (hot ? 2.7 : 30)) return;
+      if (!fed && !mind?.investigating && quiet + 1e-8 < (hot ? 2.7 : 30))
+        return;
       if (!safeFloor()) {
         quiet = 0;
         return;
@@ -648,7 +649,10 @@ async function boot() {
           resting = true;
           mind.state.reason = "Отдых после еды";
         }
-      } else if (age >= (mind?.approaching ? 3.05 : 4) && habit !== habits[2]) {
+      } else if (
+        age >= (mind?.playing ? 5.6 : mind?.approaching ? 3.05 : 4) &&
+        habit !== habits[2]
+      ) {
         interrupt();
         quiet = mind ? 0 : 23;
       }
@@ -1590,6 +1594,7 @@ async function boot() {
       rig.alarm += (m.alarm - rig.alarm) * blend;
       rig.stalk += (m.hunt - rig.stalk) * blend;
       rig.sniff += (m.sniff - rig.sniff) * blend;
+      rig.tapSide = m.tapSide;
       rig.tap += (m.paw - rig.tap) * blend;
       rig.lick +=
         ((m.reason === "Умывается после еды" && age < 1 ? 1 : 0) - rig.lick) *
