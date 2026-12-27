@@ -21,14 +21,13 @@ async function boot() {
     ui("place").after(" · ", link);
     if (guided) {
       ui("keysHelp").textContent =
-        "Space на метку · держать для серии · Shift бег · E предметы";
+        "Space прыжок · удержать для заряда · Shift бег · E предметы";
       ui("jumpHelp").textContent =
-        "Мышь — выбрать уступ · Space — на метку · E — предметы";
+        "Space — на метку или обычный прыжок · удержать и отпустить — свободный с зарядом · E — предметы";
     }
   }
-  let tap = false,
-    chain = false,
-    settle = 0;
+  let tap = false;
+  const tapLimit = 0.2 / 0.78;
   ui("tasks").hidden = !roomMode;
   ui("place").textContent = roomMode ? "Комната" : "Полигон";
   const world = new R.World({ x: 0, y: -14, z: 0 }),
@@ -745,13 +744,12 @@ async function boot() {
     gaze.set(0, 0, -1);
 
     route = [];
-    tap = chain = false;
-    settle = 0;
+
     requested = ring.visible = false;
     scan = 0;
 
     keys.clear();
-    chain = tap = false;
+    tap = false;
     ground = jump = hit = false;
     vy = yaw = paw = time = acc = 0;
     forward.set(0, 0, -1);
@@ -788,6 +786,19 @@ async function boot() {
     if (code === "KeyR") reset();
     if (room?.done()) return;
     if (rolling) return;
+    if (
+      lab &&
+      ground &&
+      !route.length &&
+      charge < 0 &&
+      ["KeyF", "KeyG", "KeyH"].includes(code) &&
+      lab.play(
+        new V().copy(body.translation()),
+        forward,
+        code === "KeyH" ? 0 : code === "KeyF" ? -1 : 1,
+      )
+    )
+      return;
     if (ground && !route.length && charge < 0) {
       if (code === "ControlLeft" || code === "ControlRight") {
         if (!low) {
@@ -839,8 +850,7 @@ async function boot() {
       braceTap = false;
       if (climbing || wallNormal) jump = true;
       else if (ground && !route.length) {
-        if (guided) tap = true;
-        else charge = 0;
+        charge = 0;
       }
     }
     if (code === "KeyQ" && charge < 0) action = true;
@@ -852,11 +862,11 @@ async function boot() {
     if (code === "KeyH" && charge < 0 && !paw) braceTap = true;
   }
   function release(code: string) {
-    if (code === "Space") chain = false;
     keys.delete(code);
     if (code === "Space" && charge >= 0) {
       power = charge;
-      jump = ground;
+      tap = guided && ground && charge < tapLimit;
+      jump = ground && !tap;
       charge = -1;
     }
     if (code === "KeyH") {
@@ -905,7 +915,7 @@ async function boot() {
   function clearInput() {
     interrupt();
     keys.clear();
-    chain = tap = false;
+    tap = false;
     sideRoll = 0;
     jump = hit = action = requested = braceTap = false;
     charge = -1;
@@ -982,8 +992,7 @@ async function boot() {
       .applyAxisAngle(new V(0, 1, 0), desiredYaw);
     const pressed = tap;
     tap = false;
-    settle = ground ? settle + dt : 0;
-    const repeat = chain && key("Space") && settle >= 0.14;
+
     const aim = intent.lengthSq() ? intent : gaze;
     if (heldOnly && !ctrlHeld() && !rolling && posture(false)) heldOnly = false;
     fold = Math.max(0, fold - dt);
@@ -1199,7 +1208,7 @@ async function boot() {
       !route.length &&
       ground &&
       !jump &&
-      (pressed || repeat || requested || scan-- <= 0)
+      (pressed || requested || scan-- <= 0)
     ) {
       if (requested && lab?.interact(prev, forward)) {
         requested = false;
@@ -1254,10 +1263,9 @@ async function boot() {
       scan = 4;
       ring.visible = !!path.length;
       if (path.length) ring.position.copy(path[path.length - 1]).y -= 0.336;
-      if (guided && (pressed || repeat))
-        chain = !!path.length && !!key("Space");
-      if ((pressed || repeat || (!guided && requested)) && path.length) {
-        settle = 0;
+      if (pressed && !path.length) jump = true;
+      if ((pressed || (!guided && requested)) && path.length) {
+        power = 0;
         route = path;
         grabbing = kind === "ledge";
         forward.copy(
@@ -1268,7 +1276,15 @@ async function boot() {
       }
     }
     requested = false;
-    if (low || rolling || !ground || route.length || jump) ring.visible = false;
+    if (
+      low ||
+      rolling ||
+      !ground ||
+      route.length ||
+      jump ||
+      (guided && charge >= tapLimit)
+    )
+      ring.visible = false;
     if (route.length || climbing || used) spin = 0;
     const next = route.shift();
     if (next) {
@@ -1583,7 +1599,18 @@ async function boot() {
       if (!room?.done()) {
         step();
         room?.tick(body.translation(), ground);
-        lab?.tick(prev, dt, low && ground && speed < 0.1);
+        lab?.tick(
+          prev,
+          dt,
+          low && ground && speed < 0.1,
+          forward,
+          ground &&
+            !route.length &&
+            speed < 0.1 &&
+            !paused &&
+            !document.hidden &&
+            !keys.size,
+        );
         lab?.station.tick(
           prev,
           forward,
@@ -1641,8 +1668,8 @@ async function boot() {
         (Math.max(m.hunt, low ? 0 : (lab?.ready ?? 0)) - rig.stalk) * blend;
       rig.catchPose += ((lab?.reach ?? 0) - rig.catchPose) * blend;
       rig.sniff += (m.sniff - rig.sniff) * blend;
-      rig.tapSide = m.tapSide;
-      rig.tap += (m.paw - rig.tap) * blend;
+      rig.tapSide = lab?.swat ? lab.swatSide : m.tapSide;
+      rig.tap += (Math.max(m.paw, lab?.swat ?? 0) - rig.tap) * blend;
       rig.lick +=
         ((m.reason === "Умывается после еды" && age < 1 ? 1 : 0) - rig.lick) *
         blend;
@@ -1781,7 +1808,7 @@ async function boot() {
           ? "Пробел　оттолкнуться"
           : ring.visible
             ? guided
-              ? "Пробел　на метку"
+              ? "Пробел — на метку · держать — свободный"
               : kind === "ledge"
                 ? "W　к краю · E　прыгнуть"
                 : "E　на метку"

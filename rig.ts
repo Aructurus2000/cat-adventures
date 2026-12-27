@@ -381,7 +381,12 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
             (i
               ? tail[i - 1].rotation.y * 0.83 -
                 (ground ? 0 : controls.turn * 0.018) +
-                (i >= 7 ? 0.17 * controls.stalk * Math.sin(clock * 13) : 0)
+                (i >= 7
+                  ? (0.17 * controls.stalk +
+                      0.14 * controls.catchPose +
+                      0.19 * controls.tap) *
+                    Math.sin(clock * 13)
+                  : 0)
               : 0.048 * Math.sin(clock * 1.1) +
                 controls.alarm * 0.34 * Math.sin(clock * 19) -
                 controls.turn * 0.14) -
@@ -429,6 +434,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       neck.rotation.x = -1.38 * controls.curl;
       tail[0].rotation.x = -2.1 * controls.curl;
     }
+    head.rotation.x -= controls.catchPose * 0.34 + controls.tap * 0.13;
     head.rotation.x -= 0.23 * wipe + 0.55 * sleep + 0.075 * lap;
     jaw.rotation.x -= lap * 0.37 * damp;
     basePose.copy(root.quaternion);

@@ -172,6 +172,17 @@ export function playground(
     aimed = -1,
     wind = 0,
     hidden = false;
+  const placed = new V(),
+    reactFrom = new V(),
+    flightFrom = new V(),
+    across = new V();
+  let autoAt = Infinity,
+    beat = 0,
+    swatSide = 1,
+    swatAt = -10,
+    pinUntil = 0,
+    cooldown = 0,
+    runUntil = 0;
   function open(a: T.Vector3, b: T.Vector3) {
     const d = delta.subVectors(b, a).length();
     return d < 0.0001 || clear(a, delta.normalize(), d);
@@ -216,7 +227,8 @@ export function playground(
       if (rest <= 0) {
         flight = Math.min(1, flight + dt * 0.4);
         const goal = (perch + 1) % flowers.length;
-        next.lerpVectors(flowers[perch], flowers[goal], flight);
+        if (flight <= dt * 0.4) flightFrom.copy(fly.position);
+        next.lerpVectors(flightFrom, flowers[goal], flight);
         next.y += 1.23 * Math.sin(Math.PI * flight);
         if (moveSmall(fly.position, next)) {
           if (flight === 1) {
@@ -248,25 +260,103 @@ export function playground(
     );
   }
   function nearby(p: T.Vector3) {
+    if (t < cooldown) return -1;
     return animals.findIndex((_, i) => reachable(p, i, hidden ? 1.28 : 0.83));
   }
   function release() {
-    if (caught === 0) turn += Math.PI;
+    if (caught === 0) {
+      turn += Math.PI;
+      runUntil = t + 0.38;
+      freeze = t + 0.95;
+      shelter = 0;
+    }
+    if (caught === 1) wait = 0;
+    if (caught === 2) rest = 0.05;
+    if (caught >= 0) cooldown = t + 0.32;
+    autoAt = Infinity;
+    swatAt = -10;
     caught = aimed = -1;
     wind = 0;
-    wait = 0;
-    rest = 0.05;
+
     held = false;
   }
   function capture(i: number) {
     caught = i;
     held = i === 0;
-    escape = t + 2.65;
+    escape = t + 3.6;
+    pinUntil = t + 0.38;
+    autoAt = t + 0.98;
+    beat = 0;
+    placed.copy(animals[i].position);
     aimed = -1;
     wind = 0;
   }
+  // Keep the play area local. Every small displacement is swept against the scene.
+  function play(p: T.Vector3, f: T.Vector3, side: number) {
+    if (caught < 0) {
+      if (side || t < cooldown || station.carrying) return false;
+      const i = animals.findIndex((_, j) => reachable(p, j, 0.59));
+      if (i < 0) return false;
+      capture(i);
+    }
+    if (!reachable(p, caught, 0.82)) return false;
+    if (t - swatAt < 0.42) return true;
+    const a = animals[caught].position;
+    f.subVectors(a, p).setY(0).normalize();
+    if (!side) {
+      pinUntil = Math.min(escape, t + 0.72);
+      return true;
+    }
+    swatSide = side;
+    across.set(-f.z, 0, f.x).multiplyScalar(-side);
+    reactFrom.copy(a);
+    swatAt = t;
+    pinUntil = 0;
+    return true;
+  }
+  function playTick(p: T.Vector3, f: T.Vector3, dt: number, idle: boolean) {
+    if (caught < 0) return;
+    if (t > escape || !reachable(p, caught, 0.85)) {
+      release();
+      return;
+    }
+    if (idle && t >= autoAt) {
+      if (beat === 2) {
+        release();
+        return;
+      }
+      play(p, f, beat++ === 0 ? -1 : 1);
+      autoAt = t + 0.78;
+    }
+    const a = animals[caught].position;
+    const u = (t - swatAt) / 0.42;
+    if (u < 1) {
+      const arc = Math.sin(Math.PI * u);
+      next
+        .copy(reactFrom)
+        .addScaledVector(
+          across,
+          (caught === 0 ? 0.25 : 0.15) * Math.min(1, u * 2),
+        );
+      if (caught === 1) next.y += 0.245 * arc;
+      if (caught === 2) {
+        next.y += 0.29 * arc;
+        next.addScaledVector(f, 0.13 * Math.sin(2 * Math.PI * u));
+      }
+      if (caught === 0 && u > 0.52) return;
+      if (!moveSmall(a, next)) release();
+    } else {
+      next.copy(p).addScaledVector(f, 0.45).setY(placed.y);
+      if (next.distanceTo(placed) > 0.34) {
+        release();
+        return;
+      }
+      next.lerpVectors(a, next, Math.min(1, dt * 10));
+      if (!moveSmall(a, next)) release();
+    }
+  }
   function catchable(p: T.Vector3) {
-    return caught < 0 && aimed < 0 && reachable(p, 0, 0.68);
+    return t >= cooldown && caught < 0 && aimed < 0 && reachable(p, 0, 0.68);
   }
   function hunt(p: T.Vector3, f: T.Vector3) {
     if (station.carrying) return false;
@@ -318,7 +408,7 @@ export function playground(
       mouse.rotation.y += dt * 2;
       return;
     }
-    if (t < freeze && !flee) {
+    if (t >= runUntil && t < freeze && (!flee || t < runUntil + 0.57)) {
       mouse.rotation.y += dt * Math.sin(t * 6);
       return;
     }
@@ -327,7 +417,7 @@ export function playground(
       shelter = t + 1.5;
       return;
     }
-    if (flee) turn = Math.atan2(p.x - a.x, p.z - a.z);
+    if (flee || t < runUntil) turn = Math.atan2(p.x - a.x, p.z - a.z);
     if (
       flee &&
       a.distanceTo(refuge) < 3.6 &&
@@ -336,7 +426,7 @@ export function playground(
     )
       turn = Math.atan2(a.x - refuge.x, a.z - refuge.z);
     else if (!flee) turn += dt * 1.5 * Math.sin(2 * t);
-    const step = dt * (flee ? 1.63 : 0.62);
+    const step = dt * (flee || t < runUntil ? 1.63 : 0.62);
     for (const angle of [turn, turn + 1.3, turn - 1.3, turn + Math.PI]) {
       dir.set(-Math.sin(angle), 0, -Math.cos(angle));
       if (
@@ -426,6 +516,7 @@ export function playground(
   function reset() {
     station.reset();
     release();
+    cooldown = runUntil = pinUntil = beat = 0;
     perch = flight = hop = freeze = shelter = 0;
     wait = 1.8;
     rest = 3;
@@ -443,10 +534,16 @@ export function playground(
     for (const m of bits) m.visible = false;
   }
   reset();
-  function tick(p: T.Vector3, dt: number, still: boolean) {
+  function tick(
+    p: T.Vector3,
+    dt: number,
+    still: boolean,
+    f: T.Vector3,
+    idle: boolean,
+  ) {
     t += dt;
     hidden = still;
-    if (caught >= 0 && (t > escape || !reachable(p, caught, 0.85))) release();
+    playTick(p, f, dt, idle);
     chase(p, dt);
     wildlife(p, dt);
     if (ceramic.visible && !cup.isSleeping() && impact(cup) > 2.08) {
@@ -493,21 +590,36 @@ export function playground(
       if (held) release();
     },
     hunt,
+    play,
+    get swatSide() {
+      return swatSide;
+    },
+    get swat() {
+      return Math.max(0, 1 - Math.abs(t - swatAt - 0.12) / 0.16);
+    },
     pounce,
     get reach() {
-      return caught >= 0 ? 1 : aimed >= 0 ? Math.max(0, 1 - wind / 0.21) : 0;
+      return caught >= 0
+        ? t < pinUntil
+          ? 1
+          : 0.25
+        : aimed >= 0
+          ? Math.max(0, 1 - wind / 0.21)
+          : 0;
     },
     get ready() {
       return aimed >= 0 && wind > 0.21 ? 1 : 0;
     },
     cancel() {
+      autoAt = Infinity;
       station.cancel();
       aimed = -1;
       wind = 0;
     },
     hint(p: T.Vector3, f: T.Vector3) {
       if (station.carrying) return station.hint(p, f);
-      if (caught >= 0) return names[caught] + " · E отпустить";
+      if (caught >= 0)
+        return names[caught] + " · F/G лапы · H придержать · E отпустить";
       if (aimed >= 0) return "Бросок";
       const i = nearby(p);
       if (i >= 0)
