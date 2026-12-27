@@ -213,6 +213,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     tapSide: 1,
     side: 1,
     brace: 0,
+    chase: 0,
+    shake: 0,
     recoil: 0,
     lean: 0,
     turn: 0,
@@ -317,6 +319,11 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     chest.rotation.y -= 0.54 * sleep;
     neck.rotation.y = -0.73 * sleep + 0.22 * wipe;
 
+    const curlSide = controls.chase * (0.83 + 0.17 * Math.sin(clock * 7));
+    hips.rotation.y += 0.58 * curlSide;
+    lumbar.rotation.y += 0.34 * curlSide - controls.shake * 0.26;
+    thorax.rotation.y += -0.55 * curlSide + controls.shake * 0.35;
+    neck.rotation.y += -0.29 * curlSide + controls.shake * 0.42;
     neck.rotation.x = -root.rotation.x * (lab ? 0.66 : 0.53);
     if (lab) {
       neck.rotation.y -= chest.rotation.y * 0.42;
@@ -364,7 +371,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     for (let i = 0; i < tail.length; i++) {
       const t = tail[i],
         k = 1 - Math.exp(-dt * ((lab ? 15 : 18) - i * (lab ? 1.14 : 1.5)));
-      const wrap = Math.min(1, sit + sleep + 0.5 * loaf);
+      const wrap = Math.min(1, sit + sleep + 0.5 * loaf + curlSide);
       const base =
         controls.low === 2
           ? -0.04
@@ -620,6 +627,11 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         if (l.side === controls.tapSide) {
           y += controls.tap * 0.13;
           z -= controls.tap * 0.19;
+        }
+        if (l.side > 0) {
+          const scoop = controls.chase * Math.max(0, Math.sin(clock * 7 - 0.8));
+          y += 0.14 * scoop;
+          z += 0.19 * scoop;
         }
         z -= 0.2 * controls.stretch;
         if (controls.knead) {

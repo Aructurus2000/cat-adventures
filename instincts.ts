@@ -182,7 +182,7 @@ export function instincts(
       state.label =
         now < alertUntil ? "Вздрогнул" : now < listenUntil ? "Прислушался" : "";
   }
-  function choose(p: T.Vector3, f: T.Vector3, scratch: boolean, hot: boolean) {
+  function choose(p: T.Vector3, f: T.Vector3, scratch: boolean, hot: boolean, soaked: boolean) {
     if (
       sound &&
       now >= retreatUntil &&
@@ -210,6 +210,17 @@ export function instincts(
       [0.61, "поджал лапы"],
       [hot ? 4 : 0.48, "отдыхает"],
     ];
+    const boxed = lab.sheltered(p);
+    const available = (action: string, delay: number) =>
+      now - (recent.get(action) ?? -Infinity) >= delay;
+    if (boxed) options.push([3.3, "отдыхает"]);
+    else if (soaked && available("отряхивается", 90))
+      options.push([1.85, "отряхивается"]);
+    else if (!soaked && !hot && p.y < 0.39 && play > 0.91 &&
+             available("ловит хвост", 125) && !lab.station.carrying &&
+             !world.intersectionWithShape(p.clone().setY(p.y + 0.07),
+               new T.Quaternion(), new R.Cylinder(0.21, 0.72), undefined, undefined, col))
+      options.push([0.86, "ловит хвост"]);
     if (scratch) options.push([2.7, "точит когти"]);
     const need = lab.station.need(p, f);
     if (need) options.push([2.9, need]);
@@ -225,6 +236,8 @@ export function instincts(
       weight - Math.max(0, 1 - (now - (recent.get(name) ?? -100)) / 60) * 2.4;
     const name = options.sort((a, b) => score(b) - score(a))[0][1];
     recent.set(name, now);
+    if (name === "ловит хвост") play = 0.25;
+    if (boxed && name === "отдыхает") state.reason = "Устроился в коробке";
     if (name === "пить" || name === "поесть") {
       lab.station.interact(p, f);
       return "";
