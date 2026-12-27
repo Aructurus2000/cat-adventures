@@ -1,7 +1,7 @@
 # Cat Adventures
 
 A third-person movement sandbox built with TypeScript, Three.js and Rapier.
-A kinematic capsule handles stairs and slopes at 60 Hz. Four dynamic props
+A kinematic capsule handles stairs and slopes at 60 Hz. Fifteen dynamic bodies
 respond to paw impulses. Rendering interpolates between simulation steps.
 
 Use Node 22.13+, run `npm ci` and `npm run dev`, then open the local URL.
@@ -27,13 +27,35 @@ Drag over the game to steer the view and aim E. WASD uses the view heading.
 The body can turn separately. Camera damping uses elapsed time and a sphere
 sweep shortens the boom near solid surfaces.
 
-- Right, blue shelf with a gold lip. Aim from the front and press E to hang
+- Right, blue shelf with a gold lip. Walk or jump straight into it with W, or aim and press E to hang
   briefly and pull up. The approach, lift and crossing are swept separately.
-- Left, tree with a mint band. Approach the front of the trunk, press Q,
-  then hold W to reach the branch. S descends and Q releases.
-- Red wall past the mint block. Jump against it and press Q during contact.
+- Left, tree with a mint band. Hold W against the front of the trunk to climb onto the branch. S descends. Release W to drop or press Space to spring away. Q also releases the grip.
+- Red wall past the mint block. Jump against it and press Space again during contact.
   A second rebound requires a landing.
 
 R resets any state. Traversal tuning lives in traversal.ts. Only the marked
 features support these actions. Paw poses are visual, with one capsule for
 the body. The automated browser checks cover the production build.
+
+## Contact lab
+
+Walk into the yellow and blue crates near spawn to compare their resistance.
+On the right, approach the low shelf from the front and tap F to knock a
+box off. A short sphere sweep stops the paw at the first obstacle. Walk into
+the stack or push the outer end of the teal gate to swing it on its hinge.
+R restores the entire course. Body pushes use a capped impulse at each
+distinct contact with a closing velocity. Automatic controller impulses stay
+disabled to avoid applying the same push twice.
+
+## Joint inspection and pendulum
+
+Check **Кости** for a closer camera and a skeleton overlay. Drag sideways to
+inspect the gait in profile. Each limb uses a planar two-link solve with a
+fixed bend direction and a separate wrist or hock. Short ground probes
+sample at most 32 times per second per paw. The pose follows the capsule,
+so paw contacts are approximate, especially on sharp edges. The HUD reports
+pose time per frame separately from simulation time per step.
+
+Find the red ball to the right of spawn. Tap F within reach to strike it.
+A spherical joint holds the ball under a fixed pivot. The stem is visual.
+R resets the pendulum and the gait.

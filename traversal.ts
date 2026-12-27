@@ -47,7 +47,7 @@ export function ledge(
   if (top?.collider.handle !== shelf.handle || top.normal.y < 0.99) return [];
   lip.y = above.y - top.toi;
   const rise = lip.y + 0.34 - start.y;
-  if (rise > tuning.height || rise < 1) return [];
+  if (rise > tuning.height || rise < 0.65) return [];
   const grip = lip.clone().add(new V(0, -0.12, 0.35));
   const path: V[] = [];
   let last = start;
