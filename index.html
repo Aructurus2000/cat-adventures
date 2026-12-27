@@ -43,9 +43,20 @@
     input {
       vertical-align: middle;
     }
+  a{color:#c4fff2;text-decoration:none;padding:4px 8px}
+  a:hover{text-decoration:underline}
+  #tasks,#ending{position:fixed;background:#38251ff0;color:#fff3d9;border-radius:16px;box-shadow:0 4px 22px #441c1522}
+  #tasks{right:18px;top:20px;padding:14px 18px;font-weight:600;max-width:42vw}
+  #ending{top:50%;left:50%;transform:translate(-50%,-50%);padding:32px;text-align:center;z-index:5}
+  #ending h2{font: bold 30px Georgia;color:#ffcb70}
+  #ending button{cursor:pointer;background:#25706c;padding:12px 20px}
+  summary{max-width:230px}
+  footer{font-size:13px;pointer-events:none}
   </style>
+  <div id="tasks" hidden></div>
+  <section id="ending" hidden><b>50 / 50</b><h2>Дверь открыта!</h2><p>Мышка с тобой. Три кубика на полу.</p><button id="again">Сыграть ещё</button> <a href="?lab">Полигон</a></section>
   <aside>
-    <b>CAT ADVENTURES</b>　Полигон
+    <b>CAT ADVENTURES</b>　<span id="place"></span><p><a href="?room">Комната</a> · <a href="?lab">Полигон</a></p>
     <div id="motion" style="color: #80efcf"></div>
     <details><summary style="cursor:pointer;margin:8px 0">Управление и показатели</summary>
     Клик — захват мыши · Esc — курсор<br>
@@ -59,7 +70,7 @@
     ЛКМ / ПКМ или F / G — лапы<br>
     H — толчок · H + W — упор<br>
     На дереве W / S — вверх / вниз · Q — отпустить<br>
-    Справа за мячами — жёлтый барьер и скамейка
+    Esc — отпустить мышь для смены режима
     <pre id="stats">Загрузка…</pre>
     <select id="mode">
       <option>Лёгкий · 720p</option>

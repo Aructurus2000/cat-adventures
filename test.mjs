@@ -1,3 +1,4 @@
+import { playRoom } from "./room-test.mjs";
 import { preview } from "vite";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -853,6 +854,7 @@ try {
     Object.keys(result.checks).filter((k) => !result.checks[k]),
   );
   assert(Object.values(result.checks).every(Boolean));
+  await playRoom(page);
 } finally {
   await browser.close();
   server.httpServer.close();

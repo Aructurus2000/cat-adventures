@@ -1,7 +1,7 @@
 # Cat Adventures
 
-A third-person movement sandbox built with TypeScript, Three.js and Rapier.
-A kinematic capsule handles stairs and slopes at 60 Hz. Seventeen dynamic bodies
+A third-person cat game built with TypeScript, Three.js and Rapier.
+A kinematic capsule handles stairs and slopes at 60 Hz. In the training sandbox, seventeen dynamic bodies
 respond to paw impulses. Rendering interpolates between simulation steps.
 
 Use Node 22.13+, run `npm ci` and `npm run dev`, then open the local URL.
@@ -10,6 +10,18 @@ Hold Space on the ground for up to 0.78 s and release to jump. The HUD shows
 charge. Test braking on the blue strip at the left edge. R resets the course. The HUD exposes physics timing and collider outlines.
 
 Run `npm run typecheck` and `npm run build` to validate the static build.
+
+## Apartment
+
+The default room has 15 movable objects. Swipe the three red cubes off
+their tables with F or G, or bump them. Each earns 10 points once it
+falls. Follow the turquoise steps with E and land beside the golden
+mouse for 20 points. Do these in any order. At 50 points, approach the
+green light beside the window and press E to finish. Replay with R.
+Use Esc and the mode links to switch between the room and the original
+training sandbox (?lab). Switching starts a new session.
+The Chrome room test walks from spawn to the exit with ordinary game
+inputs, advancing the simulation at 60 Hz without moving the cat directly.
 
 ## Assisted jump
 
