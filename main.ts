@@ -3,7 +3,14 @@ import { playground } from "./playground";
 import { furnish } from "./room";
 import { Motor, traverse, clamp } from "./movement";
 import { createRig } from "./rig";
-import { ledge, tuning } from "./traversal";
+import {
+  contact,
+  type Grip,
+  type ClimbableSurface,
+  DynamicSupport,
+  ledge,
+  tuning,
+} from "./traversal";
 import { landingPlanner } from "./landing";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
@@ -339,7 +346,16 @@ async function boot() {
     time = 0,
     acc = 0;
 
-  let fence: R.Collider;
+  let fence: R.Collider,
+    platform: DynamicSupport | undefined,
+    grip: Grip | undefined;
+  const surfaces = new Map<number, ClimbableSurface>();
+  function register(surface: ClimbableSurface) {
+    surfaces.set(surface.collider.handle, surface);
+  }
+  const frontFace = new V(0, 0, 1);
+  let gripLabel = "";
+
   const cadence = (v: number) =>
     roomMode ? (v > 3 ? 10 : 13) : 13 - 3 * T.MathUtils.smoothstep(v, 2.3, 4.8);
   if (!roomMode) {
@@ -387,7 +403,37 @@ async function boot() {
       1,
       new T.CylinderGeometry(0.41, 0.41, 0.14, 16),
     );
-    block(-5, 2.38, 0.7, 1.4, 0.24, 2, 0x966040);
+    register({
+      collider: block(-5, 2.38, 0.7, 1.4, 0.24, 2, 0x966040),
+      label: "Ветка",
+      mode: "lip",
+    });
+    register({ collider: shelf, label: "Полка", mode: "lip" });
+    register({
+      collider: fence,
+      label: "Забор",
+      mode: "climb",
+      normal: frontFace,
+      sideways: true,
+    });
+    const net = block(7, 1, -3.55, 0.98, 2, 2.4, 0x365464);
+    register({
+      collider: net,
+      label: "Сетка",
+      mode: "climb",
+      normal: new V(-1, 0, 0),
+      sideways: true,
+    });
+    for (let i = -4; i <= 4; i++) {
+      shape(scene, mint, 6.5, 1, -3.55 + i * 0.26, 0.025, 2, 0.026);
+      shape(scene, mint, 6.5, 1 + i * 0.22, -3.55, 0.025, 0.026, 2.4);
+    }
+    const deck = shape(scene, 0xfbb750, 5.8, 0.5, -7, 2, 0.2, 1.8);
+    const carrier = world.createRigidBody(
+      R.RigidBodyDesc.kinematicPositionBased().setTranslation(5.8, 0.5, -7),
+    );
+    world.createCollider(R.ColliderDesc.cuboid(1, 0.1, 0.9), carrier);
+    platform = new DynamicSupport(carrier, deck.position);
     shape(scene, 0x428275, -5, 4.9, -0.7, 1.9, 1.3, 1.5, ball);
   }
   const branches = roomMode
@@ -399,8 +445,19 @@ async function boot() {
         new V(-5, 3.25, -0.45),
         new V(-5, 3.58, -1.92),
       ];
+  if (!roomMode)
+    register({
+      collider: trunk,
+      label: "Ствол",
+      mode: "climb",
+      exit: branches[0],
+    });
   for (const v of branches.slice(1))
-    block(v.x, v.y - 0.45, v.z, 1.24, 0.18, 1.55, 0xab7146);
+    register({
+      collider: block(v.x, v.y - 0.45, v.z, 1.24, 0.18, 1.55, 0xab7146),
+      mode: "lip",
+      label: "Ветка",
+    });
   const catches = roomMode
     ? []
     : [-1, 1].flatMap((side) => [
@@ -434,7 +491,7 @@ async function boot() {
     used = false,
     action = false,
     wallNormal: T.Vector3 | null = null,
-    treeNear = false,
+    surfaceNear = false,
     land = 0;
   let kind = "jump";
 
@@ -729,13 +786,16 @@ async function boot() {
     rig.stretch = rig.wash = rig.scratch = 0;
     air = speed = 0;
     rig.root.rotation.set(0, 0, 0);
+    grip = undefined;
+    platform?.reset();
+    rig.gripHandle = null;
     approach = slope = 0;
     releaseLock = false;
     dir.setScalar(0);
     desiredYaw = 0;
     pitch = desiredPitch = 0.5;
     boom = 4.4;
-    climbing = grabbing = used = action = treeNear = false;
+    climbing = grabbing = used = action = surfaceNear = false;
     wallNormal = null;
     land = 0;
     kick.setScalar(0);
@@ -967,6 +1027,7 @@ async function boot() {
   function step() {
     air = ground ? 0 : air + dt;
     prev.copy(body.translation());
+    const ride = platform?.step(world, col, prev, ground, dt);
     for (const p of props) {
       p.prev.copy(p.b.translation());
       p.q.copy(p.b.rotation());
@@ -1060,87 +1121,55 @@ async function boot() {
       );
     }
 
-    const near =
-      Math.abs(prev.x + 5) < 0.23 &&
-      prev.z > 2.67 &&
-      prev.z < 2.96 &&
-      prev.y < 2.45;
-    treeNear =
-      !roomMode &&
-      near &&
-      world.castRay(
-        new R.Ray(prev, new V(0, 0, -1)),
-        0.61,
-        true,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        (c) => !!c.parent()?.isFixed(),
-      )?.collider.handle === trunk.handle;
-
-    const fenceFace =
-      !roomMode &&
-      Math.abs(prev.x + 7) < 0.76 &&
-      prev.z > -7.5 &&
-      prev.z < -5.3 &&
-      prev.y < 0.55;
-    const straight =
-      key("KeyW") &&
-      !key("KeyA") &&
-      !key("KeyD") &&
-      !key("KeyS") &&
-      gaze.z < -0.94;
+    const face =
+      !roomMode && !route.length && !climbing
+        ? contact(world, col, surfaces, prev, gaze, 0.68)
+        : undefined;
+    surfaceNear = !!face;
+    gripLabel = face?.surface.label ?? "";
+    const straight = drive > 0 && !axis;
     if (!key("KeyW")) releaseLock = false;
     approach =
-      !low && !rolling && straight && !releaseLock && !used
+      !low &&
+      !rolling &&
+      straight &&
+      !releaseLock &&
+      !used &&
+      !jump &&
+      charge < 0
         ? Math.min(6, approach + 1)
         : 0;
     if (!route.length) {
-      if (
-        climbing &&
-        (jump || action || (!key("KeyW") && !key("KeyS") && !axis))
-      ) {
+      if (climbing && grip && (jump || action || (!drive && !axis))) {
         climbing = false;
         releaseLock = true;
         approach = 0;
         vy = 0;
-        if (jump) {
-          rebound(new V(0, 0, 1), axis, true);
-        }
-      } else if (wallNormal && jump && !used && !ground) {
+        if (jump) rebound(grip.normal, axis, grip.surface.collider === trunk);
+        grip = undefined;
+      } else if (wallNormal && jump && !used && !ground)
         rebound(wallNormal, axis, false);
-      } else if (!climbing && approach === 6 && !jump) {
-        if (
-          treeNear &&
-          prev.z <= 2.77 &&
-          planner.clear(prev, new V(-5, prev.y + 0.04, 2.74))
-        ) {
+      else if (
+        !climbing &&
+        approach === 6 &&
+        face &&
+        face.distance <= 0.42 &&
+        !action
+      ) {
+        if (face.surface.mode === "climb") {
+          grip = face;
           climbing = true;
-          motor.velocity.setScalar(0);
-          motor.turn = 0;
           ground = false;
-          vy = 0;
+          vy = motor.turn = 0;
+          motor.velocity.setScalar(0);
           kick.setScalar(0);
-        } else if (fenceFace && prev.z < -6.84) {
-          const path = ledge(world, prev, gaze, fence, planner.clear);
+        } else {
+          const path = ledge(world, prev, face, planner.clear);
           if (path.length) {
             route = path;
             grabbing = true;
-            forward.copy(gaze);
-          }
-        } else if (
-          !roomMode &&
-          Math.abs(prev.x - 5) < 0.8 &&
-          prev.z >= 2.1 &&
-          prev.z < 2.22 &&
-          prev.y < 1.31
-        ) {
-          const path = ledge(world, prev, gaze, shelf, planner.clear);
-          if (path.length) {
-            route = path;
-            grabbing = true;
-            forward.copy(gaze);
+            forward.copy(face.normal).negate();
+            rig.gripHandle = face.surface.collider.handle;
           }
         }
       }
@@ -1148,29 +1177,55 @@ async function boot() {
     action = false;
     sideRoll = 0;
     wallNormal = null;
-    if (climbing) {
+    if (climbing && grip) {
       jump = hit = requested = ring.visible = false;
-      forward.set(0, 0, -1);
-      const dy = (key("KeyW") - key("KeyS")) * dt * tuning.climb;
-      const next = prev.clone();
-      next.y = Math.max(0.36, prev.y + dy);
-      next.x += (-5 - next.x) * 0.18;
-      next.z += (2.74 - next.z) * 0.18;
-      if (next.y >= 2.92) {
-        climbing = false;
-        grabbing = true;
-        releaseLock = true;
-
-        for (let i = 1; i <= 36; i++)
-          route.push(prev.clone().lerp(new V(-5, 2.9, 1.18), i / 36));
-      } else if (dy < 0 && next.y <= 0.36) climbing = false;
-      else if (planner.clear(prev, next)) {
+      const { surface, normal, point } = grip;
+      rig.gripHandle = surface.collider.handle;
+      forward.copy(normal).negate();
+      const dy = drive * dt * tuning.climb;
+      const next = prev
+        .clone()
+        .addScaledVector(normal, (0.35 - grip.distance) * 0.3);
+      next.y += dy;
+      if (surface.sideways && axis)
+        next.addScaledVector(new V(normal.z, 0, -normal.x), axis * dt * 1.15);
+      // Keep the lower paws on this same face until the chest clears the rim.
+      const probe = next.clone().setY(next.y - 0.19);
+      const support = contact(world, col, surfaces, probe, forward, 0.52);
+      const top =
+        surface.collider.translation().y +
+        (surface.exit
+          ? surface.collider.halfHeight()
+          : surface.collider.halfExtents().y);
+      if (dy > 0 && next.y >= top + 0.12) {
+        const end =
+          surface.exit ??
+          point
+            .clone()
+            .addScaledVector(normal, -0.48)
+            .setY(top + 0.36);
+        const path = traverse(world, prev, end, planner.clear);
+        if (path.length) {
+          route = path;
+          grabbing = true;
+        }
+      } else if (
+        next.y > 0.35 &&
+        support?.surface === surface &&
+        planner.clear(prev, next) &&
+        (drive || surface.sideways)
+      ) {
+        grip = support;
         body.setNextKinematicTranslation(next);
         world.step();
-        time += dy * 6;
+        time += dy * 6 + axis * dt * 4;
         return;
-      } else climbing = false;
+      }
+      climbing = false;
+      grip = undefined;
+      releaseLock = true;
     }
+    if (!route.length) rig.gripHandle = null;
     // Catch a nearby lip only when moving into its face in flight.
     if (
       !ground &&
@@ -1198,6 +1253,7 @@ async function boot() {
         if (path.length) {
           route = path;
           grabbing = true;
+          rig.gripHandle = surfaces.has(face.collider.handle) ? face.collider.handle : null;
           forward.copy(intent);
         }
       }
@@ -1230,19 +1286,12 @@ async function boot() {
         : undefined;
       let path = planner.plan(prev, guided ? gaze : aim, false, view);
       kind = "jump";
-      if (
-        !roomMode &&
-        !path.length &&
-        (fenceFace ||
-          (Math.abs(prev.x - 5) < 3 && prev.z > 1.8 && prev.z < 4.2))
-      ) {
-        path = ledge(
-          world,
-          prev,
-          gaze,
-          fenceFace ? fence : shelf,
-          planner.clear,
-        );
+      const lip =
+        !roomMode && !path.length
+          ? contact(world, col, surfaces, prev, gaze, tuning.reach)
+          : undefined;
+      if (lip) {
+        path = ledge(world, prev, lip, planner.clear);
         if (guided && path.length) {
           const sight = path[path.length - 1].clone().sub(camera.position);
           sight.y -= 0.31;
@@ -1268,6 +1317,7 @@ async function boot() {
         power = 0;
         route = path;
         grabbing = kind === "ledge";
+        if (grabbing && lip) rig.gripHandle = lip.surface.collider.handle;
         forward.copy(
           guided
             ? path[path.length - 1].clone().sub(prev).setY(0).normalize()
@@ -1297,7 +1347,7 @@ async function boot() {
       }
       vy = 0;
       // A moving prop can enter an already validated arc.
-      if (planner.clear(prev, next)) {
+      if (prev.equals(next) || planner.clear(prev, next)) {
         body.setNextKinematicTranslation(next);
         world.step();
         return;
@@ -1496,13 +1546,7 @@ async function boot() {
       !low &&
       !rolling &&
       dir.lengthSq() &&
-      !treeNear &&
-      !(
-        straight &&
-        Math.abs(prev.x - 5) < 0.8 &&
-        prev.z > 2.1 &&
-        prev.z < 2.5
-      ) &&
+      !(surfaceNear && straight) &&
       !planner.headClear(
         prev.clone().addScaledVector(dir, dt),
         dir.clone().normalize(),
@@ -1510,6 +1554,11 @@ async function boot() {
     ) {
       dir.setScalar(0);
       motor.velocity.setScalar(0);
+    }
+    // Rapier KCC already carries grounded riders. Inherit velocity only on takeoff.
+    if (ride && vy > 0) {
+      dir.add(ride);
+      motor.velocity.add(ride);
     }
     ctrl.computeColliderMovement(col, {
       x: dir.x * dt,
@@ -1583,7 +1632,7 @@ async function boot() {
     if ((ground && vy < 0) || (vy > 0 && move.y < vy * dt - 0.001)) vy = 0;
     body.setNextKinematicTranslation(prev.clone().add(move));
     world.step();
-    speed = Math.hypot(move.x, move.z) / dt;
+    speed = Math.hypot(move.x - (ride?.x ?? 0) * dt, move.z) / dt;
     if (ground) time += dt * speed * cadence(speed);
   }
   const lines = new T.LineSegments(
@@ -1802,8 +1851,8 @@ async function boot() {
     const hint = ui("hint");
     hint.textContent = climbing
       ? "W / S　вверх и вниз · Пробел　отскок · Q　отпустить"
-      : treeNear
-        ? "Удерживайте W　на дерево"
+      : surfaceNear
+        ? gripLabel + " · W — вверх"
         : wallNormal
           ? "Пробел　оттолкнуться"
           : ring.visible
@@ -1813,17 +1862,11 @@ async function boot() {
                 ? "W　к краю · E　прыгнуть"
                 : "E　на метку"
             : "";
-    if (
-      !roomMode &&
-      Math.abs(prev.x + 7) < 1.5 &&
-      prev.z > -7.5 &&
-      prev.z < -5.35 &&
-      prev.y < 0.6
-    )
-      hint.textContent = "Забор · W к мятной полосе";
     if (branch >= 0 && !route.length && !guided)
       hint.textContent = "WASD — идти · E + направление — на ветку";
-    if (climbing || wallNormal)
+    if (climbing)
+      hint.textContent = "W/S вверх и вниз · Q отпустить · A/D + пробел отскок";
+    else if (wallNormal)
       hint.textContent = "A / D + Пробел — в сторону · Пробел — назад";
     if (
       !hint.textContent &&

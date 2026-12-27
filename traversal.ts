@@ -8,32 +8,62 @@ export const tuning = {
   climb: 1.7,
   kick: 4.8,
 };
-export function ledge(
+export type ClimbableSurface = {
+  collider: R.Collider;
+  label: string;
+  mode: "climb" | "lip";
+  normal?: V;
+  sideways?: boolean;
+  exit?: V;
+};
+
+export function contact(
   world: R.World,
+  cat: R.Collider,
+  surfaces: Map<number, ClimbableSurface>,
   start: V,
-  gaze: V,
-  shelf: R.Collider,
-  clear: (a: V, b: V) => boolean,
+  dir: V,
+  range: number,
 ) {
-  const face = world.castRayAndGetNormal(
-    new R.Ray(start.clone().setY(start.y + 0.32), gaze),
-    tuning.reach,
+  const hit = world.castRayAndGetNormal(
+    new R.Ray(start, dir),
+    range,
     true,
     undefined,
     undefined,
-    undefined,
-    undefined,
-    (c) => !!c.parent()?.isFixed(),
+    cat,
   );
+  if (!hit || Math.abs(hit.normal.y) > 0.12) return;
+  const surface = surfaces.get(hit.collider.handle);
+  const normal = new V().copy(hit.normal).setY(0).normalize();
   if (
-    face?.collider.handle !== shelf.handle ||
-    face.normal.z < 0.95 ||
-    gaze.z > -0.85
+    !surface ||
+    normal.dot(dir) > -0.83 ||
+    (surface.normal && surface.normal.dot(normal) < 0.92)
   )
-    return [];
-  const lip = start.clone().addScaledVector(gaze, face.toi);
-  if (Math.abs(lip.x - shelf.translation().x) > 0.77) return [];
-  const above = lip.clone().add(new V(0, tuning.height + 0.1, -0.45));
+    return;
+  return {
+    surface,
+    normal,
+    point: start.clone().addScaledVector(dir, hit.toi),
+    distance: hit.toi,
+  };
+}
+export type Grip = NonNullable<ReturnType<typeof contact>>;
+
+export function ledge(
+  world: R.World,
+  start: V,
+  face: Grip,
+  clear: (a: V, b: V) => boolean,
+) {
+  const {
+    normal,
+    surface: { collider: shelf },
+  } = face;
+  const lip = face.point.clone();
+  const above = lip.clone().addScaledVector(normal, -0.45);
+  above.y = start.y + tuning.height + 0.12;
   const top = world.castRayAndGetNormal(
     new R.Ray(above, new V(0, -1, 0)),
     tuning.height,
@@ -48,15 +78,42 @@ export function ledge(
   lip.y = above.y - top.toi;
   const rise = lip.y + 0.34 - start.y;
   if (rise > tuning.height || rise < 0.65) return [];
-  const grip = lip.clone().add(new V(0, -0.12, 0.35));
+  const tangent = new V(normal.z, 0, -normal.x);
+  for (const side of [-0.18, 0.18]) {
+    const foot = above
+      .clone()
+      .addScaledVector(tangent, side)
+      .setY(lip.y + 0.12);
+    if (
+      world.castRay(new R.Ray(foot, new V(0, -1, 0)), 0.16, true)?.collider
+        .handle !== shelf.handle
+    )
+      return [];
+  }
+  const grip = lip
+    .clone()
+    .addScaledVector(normal, 0.35)
+    .setY(lip.y - 0.12);
   const path: V[] = [];
   let last = start;
   // Raise the capsule clear of the lip before crossing it.
   for (const [goal, count] of [
     [grip, 22],
     [grip, tuning.hangTicks],
-    [lip.clone().add(new V(0, 0.42, 0.35)), 15],
-    [lip.clone().add(new V(0, 0.36, -0.48)), 16],
+    [
+      lip
+        .clone()
+        .addScaledVector(normal, 0.35)
+        .setY(lip.y + 0.42),
+      15,
+    ],
+    [
+      lip
+        .clone()
+        .addScaledVector(normal, -0.48)
+        .setY(lip.y + 0.36),
+      16,
+    ],
   ] as const) {
     const from = last;
     for (let i = 1; i <= count; i++) {
@@ -68,4 +125,40 @@ export function ledge(
     }
   }
   return path;
+}
+
+// Horizontal kinematic supports contribute their displacement once per fixed tick.
+export class DynamicSupport {
+  private phase = 0;
+  private down = new V(0, -1, 0);
+  private origin: V;
+  velocity = new V();
+  constructor(
+    private body: R.RigidBody,
+    private position: V,
+  ) {
+    this.origin = position.clone();
+  }
+  reset() {
+    this.phase = 0;
+    this.position.copy(this.origin);
+    this.velocity.setScalar(0);
+    this.body.setTranslation(this.origin, true);
+    this.body.setNextKinematicTranslation(this.origin);
+  }
+  step(world: R.World, cat: R.Collider, p: V, ground: boolean, dt: number) {
+    const riding =
+      ground &&
+      Math.abs(p.x - this.position.x) < 1.2 &&
+      Math.abs(p.z - this.position.z) < 1 &&
+      world
+        .castRay(new R.Ray(p, this.down), 0.39, true, undefined, undefined, cat)
+        ?.collider.parent()?.handle === this.body.handle;
+    this.phase += dt * 0.85;
+    const x = this.origin.x + 1.35 * Math.sin(this.phase);
+    this.velocity.x = (x - this.position.x) / dt;
+    this.position.x = x;
+    this.body.setNextKinematicTranslation(this.position);
+    return riding ? this.velocity : undefined;
+  }
 }
