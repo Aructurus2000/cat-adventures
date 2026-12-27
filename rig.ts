@@ -215,6 +215,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     brace: 0,
     lean: 0,
     turn: 0,
+    gripHandle: null as number | null,
     support: [0.5, 0.5],
   };
   const basePose = new T.Quaternion();
@@ -563,6 +564,31 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         if (lab) {
           y += step * (front ? 0.52 : -0.47);
           if (l.blade) l.blade.rotation.x += step * 1.3;
+          if (controls.gripHandle !== null) {
+            // Project the stance phase onto the contacted face, then solve in shoulder space.
+            point.set(l.side * 0.115, front ? 0.55 - step : 0.15 - step, 0);
+            cat.localToWorld(point);
+            const inward = new T.Vector3(0, 0, -1).applyQuaternion(
+              cat.quaternion,
+            );
+            const hit = world.castRay(
+              new R.Ray(point, inward),
+              0.57,
+              true,
+              undefined,
+              undefined,
+              col,
+            );
+            if (hit?.collider.handle === controls.gripHandle) {
+              point.addScaledVector(
+                inward,
+                Math.max(0, hit.toi - 0.028 - Math.max(0, step) * 0.62),
+              );
+              upper.parent!.worldToLocal(point).sub(upper.position);
+              y = point.y;
+              z = point.z;
+            }
+          }
         }
       } else {
         z = front ? -0.16 : 0.155;
