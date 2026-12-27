@@ -156,8 +156,10 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     grade = 0,
     lastYaw = 0;
   const offsets = [0.06, -0.12, -0.37, 0.31];
+  const previousPosition = new T.Vector3();
   const inward = new T.Vector3();
   function reset() {
+    previousPosition.copy(cat.position);
     gait =
       grade =
       lastYaw =
@@ -422,6 +424,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     jaw.rotation.x -= lap * 0.37 * damp;
     basePose.copy(root.quaternion);
     root.updateWorldMatrix(true, true);
+    const moving = previousPosition.distanceToSquared(cat.position) > 1e-10 || Math.abs(turnStep) > 1e-5;
+    previousPosition.copy(cat.position);
     const sample = ground && clock >= probe;
     if (sample) probe = clock + 0.032;
     let bank = 0,
@@ -456,7 +460,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           : swing * move * 0.28) -
           l.digits.rotation.x) *
         damp;
-      const plant = !!controls.low || (lab && speed < 3.2);
+      const plant = !!controls.low || (lab && moving && speed < 3.2);
       if (!ground || !plant || speed < 0.04 || swing > 0 || controls.curl)
         l.planted = false;
       if (ground) {
