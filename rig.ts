@@ -316,7 +316,8 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         ((i ? -0.055 + 0.07 * controls.stalk : base) - t.rotation.x) * k;
       t.rotation.y +=
         ((i
-          ? tail[i - 1].rotation.y * 0.83 +
+          ? tail[i - 1].rotation.y * 0.83 -
+            (ground ? 0 : controls.turn * 0.018) +
             (i >= 7 ? 0.17 * controls.stalk * Math.sin(clock * 13) : 0)
           : 0.048 * Math.sin(clock * 1.1) +
             controls.alarm * 0.34 * Math.sin(clock * 19) -
