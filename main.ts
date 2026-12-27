@@ -13,6 +13,22 @@ async function boot() {
   const params = new URLSearchParams(location.search);
   const roomMode =
     !params.has("lab") && (!params.has("test") || params.has("room"));
+  const guided = !roomMode && params.has("lab") && !params.has("free");
+  if (!roomMode) {
+    const link = document.createElement("a");
+    link.href = guided ? "?lab&free" : "?lab";
+    link.textContent = guided ? "Свободные прыжки" : "Прыжки по метке";
+    ui("place").after(" · ", link);
+    if (guided) {
+      ui("keysHelp").textContent =
+        "Space на метку · держать для серии · Shift бег · E предметы";
+      ui("jumpHelp").textContent =
+        "Мышь — выбрать уступ · Space — на метку · E — предметы";
+    }
+  }
+  let tap = false,
+    chain = false,
+    settle = 0;
   ui("tasks").hidden = !roomMode;
   ui("place").textContent = roomMode ? "Комната" : "Полигон";
   const world = new R.World({ x: 0, y: -14, z: 0 }),
@@ -575,7 +591,8 @@ async function boot() {
       quiet += seconds;
       const hot = lab?.warm(body.translation());
       const fed = mind?.meal;
-      if (!fed && quiet + 1e-8 < (hot ? 2.7 : 30)) return;
+      if (!fed && !mind?.investigating && quiet + 1e-8 < (hot ? 2.7 : 30))
+        return;
       if (!safeFloor()) {
         quiet = 0;
         return;
@@ -632,7 +649,10 @@ async function boot() {
           resting = true;
           mind.state.reason = "Отдых после еды";
         }
-      } else if (age >= (mind?.approaching ? 3.05 : 4) && habit !== habits[2]) {
+      } else if (
+        age >= (mind?.playing ? 5.6 : mind?.approaching ? 3.05 : 4) &&
+        habit !== habits[2]
+      ) {
         interrupt();
         quiet = mind ? 0 : 23;
       }
@@ -707,10 +727,13 @@ async function boot() {
     gaze.set(0, 0, -1);
 
     route = [];
+    tap = chain = false;
+    settle = 0;
     requested = ring.visible = false;
     scan = 0;
 
     keys.clear();
+    chain = tap = false;
     ground = jump = hit = false;
     vy = yaw = paw = time = acc = 0;
     forward.set(0, 0, -1);
@@ -789,7 +812,10 @@ async function boot() {
       brace = 0;
       braceTap = false;
       if (climbing || wallNormal) jump = true;
-      else if (ground && !route.length) charge = 0;
+      else if (ground && !route.length) {
+        if (guided) tap = true;
+        else charge = 0;
+      }
     }
     if (code === "KeyQ" && charge < 0) action = true;
     if (code === "KeyE" && charge < 0) requested = true;
@@ -800,6 +826,7 @@ async function boot() {
     if (code === "KeyH" && charge < 0 && !paw) braceTap = true;
   }
   function release(code: string) {
+    if (code === "Space") chain = false;
     keys.delete(code);
     if (code === "Space" && charge >= 0) {
       power = charge;
@@ -852,6 +879,7 @@ async function boot() {
   function clearInput() {
     interrupt();
     keys.clear();
+    chain = tap = false;
     sideRoll = 0;
     jump = hit = action = requested = braceTap = false;
     charge = -1;
@@ -926,6 +954,10 @@ async function boot() {
     const intent = new V(axis, 0, -drive)
       .normalize()
       .applyAxisAngle(new V(0, 1, 0), desiredYaw);
+    const pressed = tap;
+    tap = false;
+    settle = ground ? settle + dt : 0;
+    const repeat = chain && key("Space") && settle >= 0.14;
     const aim = intent.lengthSq() ? intent : gaze;
     if (heldOnly && !ctrlHeld() && !rolling && posture(false)) heldOnly = false;
     fold = Math.max(0, fold - dt);
@@ -982,7 +1014,7 @@ async function boot() {
       const ice = Math.abs(prev.x + 7.5) < 1 && Math.abs(prev.z - 4) < 4.5;
       motor.heading = desiredYaw;
       motor.update(
-        dt,
+        guided && ground && !ice && !low ? dt * 1.5 : dt,
         -axis,
         drive,
         !!(key("ShiftLeft") || key("ShiftRight")),
@@ -1128,7 +1160,7 @@ async function boot() {
       !route.length &&
       ground &&
       !jump &&
-      (requested || scan-- <= 0)
+      (pressed || repeat || requested || scan-- <= 0)
     ) {
       if (requested && lab?.interact(prev, forward)) {
         requested = false;
@@ -1139,7 +1171,16 @@ async function boot() {
         requested = false;
         return;
       }
-      let path = planner.plan(prev, aim);
+      const view = guided
+        ? {
+            eye: camera.position,
+            pitch,
+            last: ring.visible
+              ? ring.position.clone().add(new V(0, 0.336, 0))
+              : undefined,
+          }
+        : undefined;
+      let path = planner.plan(prev, guided ? gaze : aim, false, view);
       kind = "jump";
       if (
         !roomMode &&
@@ -1149,15 +1190,37 @@ async function boot() {
         prev.z < 4.2
       ) {
         path = ledge(world, prev, gaze, shelf, planner.clear);
+        if (guided && path.length) {
+          const sight = path[path.length - 1].clone().sub(camera.position);
+          sight.y -= 0.31;
+          if (
+            world.castRay(
+              new R.Ray(camera.position, sight),
+              0.997,
+              true,
+              undefined,
+              undefined,
+              col,
+            )
+          )
+            path = [];
+        }
         kind = "ledge";
       }
       scan = 4;
       ring.visible = !!path.length;
       if (path.length) ring.position.copy(path[path.length - 1]).y -= 0.336;
-      if (requested && path.length) {
+      if (guided && (pressed || repeat))
+        chain = !!path.length && !!key("Space");
+      if ((pressed || repeat || (!guided && requested)) && path.length) {
+        settle = 0;
         route = path;
         grabbing = kind === "ledge";
-        forward.copy(aim);
+        forward.copy(
+          guided
+            ? path[path.length - 1].clone().sub(prev).setY(0).normalize()
+            : aim,
+        );
       }
     }
     requested = false;
@@ -1330,7 +1393,12 @@ async function boot() {
     }
     jump = hit = false;
     // Remove only the unsupported component. Gravity and intentional jumps stay active.
-    if (low && ground && !resting && dir.lengthSq() > 0) {
+    if (
+      (low || (guided && !rolling && !used && vy <= 0)) &&
+      ground &&
+      !resting &&
+      dir.lengthSq() > 0
+    ) {
       const supported = (x: number, z: number) => {
         const len = Math.hypot(x, z);
         if (!len) return true;
@@ -1346,7 +1414,7 @@ async function boot() {
               ),
               new V(0, -1, 0),
             ),
-            0.54,
+            guided && !low ? 0.68 : 0.54,
             true,
             undefined,
             undefined,
@@ -1360,6 +1428,27 @@ async function boot() {
         else dir.setScalar(0);
         if (!rolling) motor.velocity.copy(dir);
       }
+    }
+    if (
+      guided &&
+      ground &&
+      !low &&
+      !rolling &&
+      dir.lengthSq() &&
+      !treeNear &&
+      !(
+        straight &&
+        Math.abs(prev.x - 5) < 0.8 &&
+        prev.z > 2.1 &&
+        prev.z < 2.5
+      ) &&
+      !planner.headClear(
+        prev.clone().addScaledVector(dir, dt),
+        dir.clone().normalize(),
+      )
+    ) {
+      dir.setScalar(0);
+      motor.velocity.setScalar(0);
     }
     ctrl.computeColliderMovement(col, {
       x: dir.x * dt,
@@ -1484,7 +1573,9 @@ async function boot() {
 
     const blend = 1 - Math.exp(-14 * seconds);
     const turn = Math.atan2(-forward.x, -forward.z) - cat.rotation.y;
-    cat.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
+    cat.rotation.y +=
+      Math.atan2(Math.sin(turn), Math.cos(turn)) *
+      (guided ? 1 - Math.exp(-24 * seconds) : blend);
     const animStart = performance.now();
     if (mind) {
       const m = mind.state;
@@ -1503,6 +1594,7 @@ async function boot() {
       rig.alarm += (m.alarm - rig.alarm) * blend;
       rig.stalk += (m.hunt - rig.stalk) * blend;
       rig.sniff += (m.sniff - rig.sniff) * blend;
+      rig.tapSide = m.tapSide;
       rig.tap += (m.paw - rig.tap) * blend;
       rig.lick +=
         ((m.reason === "Умывается после еды" && age < 1 ? 1 : 0) - rig.lick) *
@@ -1598,7 +1690,10 @@ async function boot() {
       .clone()
       .addScaledVector(look, ui("bones").checked ? 0.04 : 0.48);
     if (focus.distanceTo(anchor) > 2) focus.copy(anchor);
+    const oldY = focus.y;
     focus.lerp(target, blend);
+    if (guided && !inTube)
+      focus.y = T.MathUtils.damp(oldY, target.y, 9, seconds);
     const back = look.multiplyScalar(-Math.cos(pitch)).setY(Math.sin(pitch));
     const desired = focus
       .clone()
@@ -1642,11 +1737,13 @@ async function boot() {
         : wallNormal
           ? "Пробел　оттолкнуться"
           : ring.visible
-            ? kind === "ledge"
-              ? "W　к краю · E　прыгнуть"
-              : "E　на метку"
+            ? guided
+              ? "Пробел　на метку"
+              : kind === "ledge"
+                ? "W　к краю · E　прыгнуть"
+                : "E　на метку"
             : "";
-    if (branch >= 0 && !route.length)
+    if (branch >= 0 && !route.length && !guided)
       hint.textContent = "WASD — идти · E + направление — на ветку";
     if (climbing || wallNormal)
       hint.textContent = "A / D + Пробел — в сторону · Пробел — назад";

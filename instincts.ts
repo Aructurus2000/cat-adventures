@@ -22,6 +22,9 @@ export function instincts(
     mealAt = -1,
     autoCatch = false;
   let target: Subject | undefined, notice: Subject | undefined;
+  let sound: Subject | undefined,
+    taps = 0,
+    struck = -10;
   let checkAt = 0,
     steerAt = 0,
     avoid = 0,
@@ -67,13 +70,17 @@ export function instincts(
     hunt: 0,
     sniff: 0,
     paw: 0,
+    tapSide: 1,
     lick: 0,
     reason: "",
   };
   function stop() {
     if (autoCatch) lab.freeMouse();
     autoCatch = false;
-    target = undefined;
+    target = sound = undefined;
+    taps = 0;
+    struck = -10;
+    state.tapSide = 1;
     mealAt = -1;
     checkAt = steerAt = avoid = stalled = retreatUntil = 0;
     state.hunt = state.sniff = state.paw = state.lick = 0;
@@ -141,7 +148,10 @@ export function instincts(
         ) {
           watch.copy(point);
           alertUntil = now + 0.56;
-          if (quiet > 1 && !target) retreatUntil = alertUntil + 0.47;
+          if (quiet > 1 && !target) {
+            retreatUntil = alertUntil + 0.47;
+            sound = { point: point.clone(), b, score: 4, prey: false };
+          }
           listenUntil = now + 1.15;
         }
       }
@@ -173,6 +183,26 @@ export function instincts(
         now < alertUntil ? "Вздрогнул" : now < listenUntil ? "Прислушался" : "";
   }
   function choose(p: T.Vector3, f: T.Vector3, scratch: boolean, hot: boolean) {
+    if (
+      sound &&
+      now >= retreatUntil &&
+      now < retreatUntil + 1 &&
+      sound.b?.isEnabled()
+    ) {
+      sound.point.copy(sound.b.translation());
+      if (
+        p.y < 0.4 &&
+        sound.point.y < 0.72 &&
+        p.distanceTo(sound.point) < 2 &&
+        visible(p, sound)
+      ) {
+        target = sound;
+        origin.copy(p);
+        lastPoint.copy(p);
+        seen.set(sound.b.handle, now + 55);
+        return "интерес";
+      }
+    }
     const options: [number, string][] = [
       [0.62, "потягивается"],
       [0.53, "умывается"],
@@ -251,6 +281,20 @@ export function instincts(
         : distance > 0.78
           ? "Подходит"
           : "Принюхивается";
+    if (target === sound && distance > 0.78)
+      state.reason = "Проверяет источник шума";
+    const playing = prey && !!target.b && taps > 0;
+    if (playing) {
+      state.paw = Math.max(0, 1 - (now - struck) * 4);
+      state.reason = taps >= 3 ? "Передышка" : "Догоняет мяч";
+      if (now - struck < 0.21) {
+        desired.copy(direction).negate();
+        if (p.y < 0.4 && clear(p, desired, 0.35))
+          velocity.copy(desired).multiplyScalar(0.67);
+        return;
+      }
+      if (taps >= 3) return;
+    }
     if (!prey && distance < 0.79 && age > 1.1) {
       state.sniff = 1;
       state.paw = Math.max(0, 1 - Math.abs(age - 2.65) * 4);
@@ -259,15 +303,22 @@ export function instincts(
     if (prey && age >= 1.95 && distance < 0.69 && !autoCatch) {
       if (target.b) {
         if (
-          state.paw === 0 &&
+          now - struck > 0.72 &&
           p.distanceTo(target.point) < 0.77 &&
           visible(p, target)
         ) {
           target.b.applyImpulse(
-            new V().copy(direction).multiplyScalar(0.126).setY(0.034),
+            new V()
+              .copy(f)
+              .applyAxisAngle(up, taps % 2 ? -0.26 : 0.26)
+              .multiplyScalar(target.b.mass() * 0.87)
+              .setY(target.b.mass() * 0.24),
             true,
           );
+          state.tapSide = taps++ % 2 ? -1 : 1;
+          struck = now;
           state.paw = 1;
+          return;
         }
       } else autoCatch = lab.catchMouse(p);
     }
@@ -275,8 +326,8 @@ export function instincts(
     if (
       autoCatch ||
       age < 0.48 ||
-      age > (prey ? 2.25 : 2.2) ||
-      (prey && age >= 1.55 && !burst) ||
+      age > (playing ? 5.3 : prey ? 2.25 : 2.2) ||
+      (prey && !playing && age >= 1.55 && !burst) ||
       distance < (prey ? 0.55 : 0.68) ||
       p.distanceTo(origin) > 1.32
     )
@@ -314,12 +365,14 @@ export function instincts(
       up,
       avoid * 0.84 + (prey ? 0 : 0.09 * Math.sin(age * 4)),
     );
-    const step = burst
-      ? 3.3
-      : Math.min(
-          prey ? 0.48 : 0.6,
-          Math.max(0.19, (distance - (prey ? 0.5 : 0.64)) * 3),
-        );
+    const step = playing
+      ? Math.min(1.3, distance)
+      : burst
+        ? 3.3
+        : Math.min(
+            prey ? 0.48 : 0.6,
+            Math.max(0.19, (distance - (prey ? 0.5 : 0.64)) * 3),
+          );
     velocity.copy(desired).multiplyScalar(step);
   }
   return {
@@ -335,6 +388,12 @@ export function instincts(
     stop,
     get approaching() {
       return !!target;
+    },
+    get playing() {
+      return taps > 0;
+    },
+    get investigating() {
+      return !!sound && now >= retreatUntil && now < retreatUntil + 1;
     },
     get meal() {
       return mealAt >= 0 && now - mealAt > 0.32;
