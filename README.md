@@ -202,6 +202,8 @@ speed by up to 10%, without costing lives.
 
 ### Finds and caches
 
-Turn around at spawn. Use E on a small find, the teal cache or the soil patch. Each spot holds one item. The last item picked up goes in first. Use E on its original pad to put it back. The prototype limit is two items and 60 g. Large toys still travel in the cat's mouth. In the room, use E by the food or water bowl. The controls panel shows contents and discoveries.
+Pick up the teal backpack on the left with E, then turn around at spawn. Use E on a small find, the teal cache or the soil patch. Each spot holds one item. The last item picked up goes in first. Use E on its original pad to put it back. The prototype limit is two items and 60 g. Large toys still travel in the cat's mouth. In the room, use E by the food or water bowl. The controls panel shows contents and discoveries.
 
-Save v3 imports v1/v2. The room keeps finds, caches and nutrition for the current run. Discoveries persist across runs. The playground remains isolated and R clears its trial inventory.
+Use the key on the optional chest left of spawn. Press E again to pack the snack. While standing still, B eats the snack and T plays with the bell. Retrieving a cache extends pickup reach by 10 cm. Digging up a find adds five points to snack nutrition. Each discovery applies once, with no stacking.
+
+Save v4 imports v1–v3 and equips the backpack for existing v3 inventories with stored items. The room keeps finds, caches and nutrition for the current run. Discoveries persist across runs. The playground remains isolated and R clears its trial inventory.

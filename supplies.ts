@@ -15,20 +15,25 @@ export const nutrition=(m:Meals)=>Math.min(1,Math.min(m.full,m.hydration)/35);
 export const sprint=(m:Meals)=>.9+.1*Math.min(1,Math.min(m.full,m.hydration)/15);
 export const levels=(m:Meals)=>"Сытость "+Math.round(m.full)+" · Вода "+Math.round(m.hydration);
 
-const names=["ключ","пуговица","бубенчик"];
-const grams=[40,15,25];
+const names=["ключ","пуговица","бубенчик","перекус"];
+const grams=[40,15,25,15];
 const mass=(ids:number[])=>ids.reduce((sum,i)=>sum+grams[i],0);
 const fits=(ids:number[])=>ids.length<=2 && mass(ids)<=60;
-export const emptyPack=()=>({bag:[] as number[],cache:-1,soil:-1});
+export const emptyPack=()=>({equipped:false,opened:false,eaten:false,bag:[] as number[],cache:-1,soil:-1});
 type Pack=ReturnType<typeof emptyPack>;
-export function validPack(p:Pack) {
+export function validPack(p:Pack, legacy=false) {
   if (!Array.isArray(p?.bag)) return false;
   const ids=[...p.bag,...[p.cache,p.soil].filter(i=>i!==-1)];
-  return ids.every(i=>Number.isInteger(i)&&i>=0&&i<names.length)
+  const flags = legacy ? !ids.includes(3) :
+    [p.equipped,p.opened,p.eaten].every(v=>typeof v==="boolean") &&
+    (p.equipped || (!ids.length && !p.opened)) &&
+    (!p.opened || !ids.includes(0)) && (!p.eaten || p.opened) &&
+    (!ids.includes(3) || (p.opened && !p.eaten));
+  return flags && ids.every(i=>Number.isInteger(i)&&i>=0&&i<names.length)
     && new Set(ids).size===ids.length && fits(p.bag);
 }
 
-export function supplies(scene:T.Scene,game:ReturnType<typeof progress>,room:boolean) {
+export function supplies(scene:T.Scene,cat:T.Group,game:ReturnType<typeof progress>,room:boolean) {
   const z=room?7.1:7.6;
   const points=[[-1.25,z],[-.2,z],[.85,z],[-.95,6.05],[.25,6.05]];
   if(room) points.push([2,6],[3.2,6]);
@@ -53,15 +58,68 @@ export function supplies(scene:T.Scene,game:ReturnType<typeof progress>,room:boo
     }
     return {group,item};
   });
-  let snack=0,notice="",ttl=0;
+  const pack = new T.Group();
+  const box = new T.BoxGeometry();
+  function panel(parent:T.Object3D,color:number,x:number,y:number,z:number,w:number,h:number,d:number) {
+    const m=new T.Mesh(box,new T.MeshStandardMaterial({color}));
+    m.position.set(x,y,z);
+    m.scale.set(w,h,d);
+    parent.add(m);
+    return m;
+  }
+  panel(pack,0x166765,0,0,0,.26,.15,.23);
+  panel(pack,0x32baab,0,.065,0,.28,.065,.24);
+  panel(pack,0xffbf43,0,.02,.12,.08,.08,.025);
+  for(const x of [-.1,.1]) panel(pack,0x75412d,x,-.052,0,.028,.075,.255);
+  const spine=cat.getObjectByName("spine")!;
+  const chest=new T.Group();
+  scene.add(chest);
+  chest.position.set(-2.55,0,4.9);
+  const lid=new T.Group();
+  chest.add(lid);
+  lid.position.set(0,.16,-.18);
+  panel(lid,0x9a5033,0,.025,.18,.58,.05,.38);
+  panel(lid,0xffd14a,0,.01,.38,.11,.12,.03);
+  const food=panel(chest,0xff9235,0,.2,0,.19,.085,.14);
+  const bell=new T.Mesh(new T.SphereGeometry(.063,10,8),new T.MeshStandardMaterial({color:0xe74162}));
+  cat.add(bell);
+  let play=0, cooldown=0, snack=0,notice="",ttl=0;
+  const stored=(p:Pack,id:number)=>p.bag.includes(id)||p.cache===id||p.soil===id;
+  function useItem(code:string, eat:(amount:number)=>void) {
+    const p=game.run.pack;
+    if(play || snack) return;
+    if(code==="KeyB" && p.bag.includes(3)){
+      p.bag.splice(p.bag.indexOf(3),1);
+      p.eaten=true;
+      eat(game.knows("digger") ? 29 : 24);
+      snack=1.2;
+      game.record("picnic");
+      sync();
+    } else if(code==="KeyT" && p.bag.includes(2) && !cooldown) {
+      play=2;
+      cooldown=8;
+      game.run.condition.mood=Math.min(100,game.run.condition.mood+6);
+      game.record("play");
+    }
+  }
   function sync() {
     const p=game.run.pack;
-    sites.forEach(({item},i)=>{item.visible=i<3?!p.bag.includes(i)&&p.cache!==i&&p.soil!==i:
+    (p.equipped ? spine : scene).add(pack);
+    if(p.equipped) pack.position.set(0,.19,.02);
+    else pack.position.set(-1.15,.14,4.9);
+    pack.scale.setScalar(p.equipped?1:1.65);
+    lid.rotation.x=p.opened?-1.47:0;
+    food.visible=p.opened && !stored(p,3) && !p.eaten;
+    sites.forEach(({item},i)=>{item.visible=i<3?!stored(p,i) && !(i===0 && p.opened):
       i===3?p.cache>=0:i===4?p.soil>=0:true;});
   }
+  const lidTarget=chest.position.clone().setY(.2);
   function target(pos:T.Vector3,clear:(point:T.Vector3)=>boolean) {
     if(pos.y>.55||pos.y<.2) return -1;
-    let best=.72,index=-1;
+    const p=game.run.pack;
+    let best=game.knows("retriever")?.82:.72,index=-1;
+    if(!p.equipped && pos.distanceTo(pack.position)<.78 && clear(pack.position))return 7;
+    if(Math.hypot(pos.x-chest.position.x,pos.z-chest.position.z)<.86 && clear(lidTarget))return 8;
     sites.forEach(({group},i)=>{
       const d=Math.hypot(pos.x-group.position.x,pos.z-group.position.z);
       if(d<best && clear(group.position)){best=d;index=i;}
@@ -72,11 +130,25 @@ export function supplies(scene:T.Scene,game:ReturnType<typeof progress>,room:boo
     if(i<0)return "";
     const p=game.run.pack;
     let text="",unlock="";
-    if(i>=5){
+    if(i===7){
+      text="надеть рюкзак";
+      if(use)p.equipped=true;
+    } else if(i===8){
+      if(!p.opened){
+        if(!p.bag.includes(0))return "Заперто · ключ позади старта";
+        text="открыть ящик ключом";
+        if(use){p.opened=true;p.bag.splice(p.bag.indexOf(0),1);unlock="lock";}
+      } else if(food.visible){
+        if(!fits([...p.bag,3]))return "Для перекуса нужно место и 15 г";
+        text="взять перекус · B съесть";
+        if(use)p.bag.push(3);
+      } else return "";
+    } else if(i>=5){
       const water=i===6;
       text=water?"попить":"поесть";
       if(use && !snack){feed(game.run.meals,water,water?18:24);snack=1.2;}
     } else {
+      if(!p.equipped)return "Сначала найди зелёный рюкзак слева от старта";
       const slot=i===3?"cache":"soil";
       const id=i<3?i:p[slot];
       if(i<3 && p.bag.includes(i)){
@@ -99,19 +171,28 @@ export function supplies(scene:T.Scene,game:ReturnType<typeof progress>,room:boo
       }
     }
     if(use){
+      play=0;
       const first=game.record(unlock);
       notice=first?"★ "+titles[unlock]:summary();ttl=1.4;sync();
     }
     return "E · "+text;
   }
-  const titles:Record<string,string>={collector:"Первая находка",retriever:"Тайник",digger:"Кладоискатель"};
+  const titles:Record<string,string>={collector:"Первая находка",retriever:"Тайник · +10 см",digger:"Кладоискатель · +5 к перекусу",lock:"Ящик",picnic:"Пикник",play:"Игра"};
   function summary(){
     const b=game.run.pack.bag;
+    if(!game.run.pack.equipped)return "Рюкзак слева от старта";
     return b.length+"/2 · "+mass(b)+"/60 г · "+(b.map(i=>names[i]).join(", ")||"пусто");
   }
   sync();
-  return {target,interact,summary,reset(){snack=ttl=0;sync();},
-    tick(dt:number){snack=Math.max(0,snack-dt);ttl=Math.max(0,ttl-dt);if(room)digest(game.run.meals,dt);},
+  bell.visible=false;
+  return {target,interact,summary,useItem,reset(){play=cooldown=snack=ttl=0;bell.visible=false;sync();},
+    tick(dt:number,still:boolean){
+      play=still?Math.max(0,play-dt):0;
+      cooldown=Math.max(0,cooldown-dt);
+      bell.visible=play>0;
+      if(play)bell.position.set(.13*Math.sin(play*8),-.24+.05*Math.abs(Math.cos(play*8)),-.34);
+      snack=Math.max(0,snack-dt);ttl=Math.max(0,ttl-dt);if(room)digest(game.run.meals,dt);},
+    get playing(){return play>0;},
     get eating(){return snack>0;},get note(){return ttl>0?notice:"";},
-    discoveries:()=>Object.keys(titles).filter(game.knows).map(k=>titles[k]).join(" · ")};
+    discoveries:()=>Object.keys(titles).filter(game.knows).map(k=>titles[k]).join("\n")};
 }

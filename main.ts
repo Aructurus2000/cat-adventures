@@ -1,4 +1,4 @@
-import { supplies, levels, nutrition, sprint } from "./supplies";
+import { feed, supplies, levels, nutrition, sprint } from "./supplies";
 import { updateCondition, describe } from "./condition";
 import { progress } from "./progress";
 import { sheet, windLab } from "./wind";
@@ -315,7 +315,8 @@ async function boot() {
   }
   let lab: ReturnType<typeof playground> | undefined;
   const game = progress(!roomMode, params.has("test"));
-  const finds = supplies(scene,game,roomMode);
+  block(-2.55,.08,4.9,.56,.16,.36,0x663821);
+  const finds = supplies(scene,cat,game,roomMode);
   function nearbyFind() {
     if (!ground || low || rolling || climbing || route.length || lab?.handlingPrey || lab?.station.busy) return -1;
     return finds.target(prev,point=>{
@@ -1076,6 +1077,12 @@ async function boot() {
     if (code === "KeyR") reset();
     if (room?.done()) return;
     if (rolling) return;
+    if(code==="KeyB" || code==="KeyT") {
+      if(ground && !low && !route.length && !swimming && !climbing && !lab?.station.busy &&
+         !lab?.handlingPrey && speed<.15 && charge<0 && !paw && !brace)
+        finds.useItem(code,amount=>lab ? lab.station.snack(amount) : feed(game.run.meals,false,amount));
+      return;
+    }
     if(swimming && (code.startsWith("Control") || code==="Space")){
       diving=code!=="Space" && breath>1 && prev.z>11.45;
       charge=-1;
@@ -1195,7 +1202,7 @@ async function boot() {
     }
     if (e.code === "Space" || aliases[e.code]) e.preventDefault();
     if (
-      !/^(Key[WASDQEFGHCRX]|ShiftLeft|ShiftRight|ControlLeft|ControlRight|Arrow(Left|Right|Up|Down)|Space)$/.test(
+      !/^(Key[WASDQEFGHCRXBT]|ShiftLeft|ShiftRight|ControlLeft|ControlRight|Arrow(Left|Right|Up|Down)|Space)$/.test(
         e.code,
       )
     ) {
@@ -2096,7 +2103,7 @@ async function boot() {
         pleasure: habit === mintAction || (habit === grazing && age > .85) ||
           !!lab?.station.knead || !!lab?.station.eating || petTime > 0
       });
-      finds.tick(dt);
+      finds.tick(dt,!moving && !low && !paw && !brace && charge<0 && !lab?.station.busy);
       game.autosave(dt);
     }
     if (ground) time += dt * speed * cadence(speed);
@@ -2216,7 +2223,7 @@ async function boot() {
         rig.sun) *
       blend;
     rig.drink += ((lab?.station.eating || finds.eating || habit===grazing ? 1 : 0) - rig.drink) * blend;
-    rig.knead += ((lab?.station.knead ? 1 : 0) - rig.knead) * blend;
+    rig.knead += ((finds.playing || lab?.station.knead ? 1 : 0) - rig.knead) * blend;
     rig.rub += ((minting && age > 1.4 && age < 3 ? 1 : lab?.station.rub ?? 0) - rig.rub) * blend;
     rig.fabric = climbing && grip?.surface.collider===drape ? wind?.paw : undefined;
     rig.bite += ((lab?.station.carrying ? 1 : 0) - rig.bite) * blend;

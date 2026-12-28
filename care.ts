@@ -568,6 +568,7 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     cancel: () => {
       action = "";
     },
+    snack(amount:number) { feed(diet,false,amount); },
     get nutrition() { return nutrition(diet); },
     get levels() { return levels(diet); },
     get sprintFactor() {

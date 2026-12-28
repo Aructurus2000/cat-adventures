@@ -4,15 +4,15 @@ import { healthy, restore } from "./condition";
 const key = "cat-adventures.progress";
 const freshRun = () => ({ lives: 9, cubes: 0, toy: false, condition: healthy(), meals: meals(), pack: emptyPack() });
 const initial = () => ({
-  version: 3, run: freshRun(),
+  version: 4, run: freshRun(),
   meta: { locations: ["room"], achievements: [] as string[] }
 });
 type Save = ReturnType<typeof initial>;
 
 function valid(value: Save) {
   const run = value?.run;
-  return (value?.version === 1 || value?.version === 2 || value?.version === 3) && Number.isInteger(run?.lives) &&
-    (value.version !== 3 || (validPack(run.pack) && [run.meals?.full,run.meals?.hydration].every(n=>Number.isFinite(n)&&n>=0&&n<=100))) &&
+  return (value?.version === 1 || value?.version === 2 || value?.version === 3 || value?.version === 4) && Number.isInteger(run?.lives) &&
+    (value.version < 3 || (validPack(run.pack,value.version===3) && [run.meals?.full,run.meals?.hydration].every(n=>Number.isFinite(n)&&n>=0&&n<=100))) &&
     run.lives >= 1 && run.lives <= 9 && Number.isInteger(run.cubes) &&
     run.cubes >= 0 && run.cubes <= 7 && typeof run.toy === "boolean" &&
     [value.meta?.locations, value.meta?.achievements].every(list =>
@@ -33,7 +33,12 @@ export function progress(lab: boolean, test: boolean) {
             data.run.meals = meals();
             data.run.pack = emptyPack();
           }
-          data.version = 3;
+          if (data.version === 3) {
+            const p=data.run.pack;
+            data.run.pack={bag:p.bag,cache:p.cache,soil:p.soil,opened:false,eaten:false,
+              equipped:!!p.bag.length || p.cache!==-1 || p.soil!==-1};
+          }
+          data.version = 4;
           data.run.condition = restore(data.run.condition);
         }
         else writable = false; // Never overwrite unknown newer formats.
