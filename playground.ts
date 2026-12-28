@@ -210,6 +210,51 @@ export function playground(
     a.copy(b);
     return true;
   }
+  // Birds share the pool wall, with separate flight lanes on either bank.
+  const birds = [-1,1].map((side,i)=>{
+    const node=new T.Group();
+    scene.add(node);
+    const plumage=i?0x436585:0x634231;
+    piece(node,plumage,0,0,0,.23,.23,.37);
+    const head=piece(node,plumage,0,.12,.12,.18,.18,.18);
+    piece(node,0xffb32d,0,.11,.23,.065,.055,.12);
+    const wings=[-1,1].map(sign=>{
+      piece(node,0x12131c,.071*sign,.145,.16,.034,.034,.034);
+      const root=new T.Group();
+      node.add(root);
+      piece(root,0x293347,.155*sign,0,0,.31,.055,.17);
+      return root;
+    });
+    const stops=[new T.Vector3(1.96*side,.12,9.91),new T.Vector3(3.1*side,1.62,13),
+      new T.Vector3(1.7*side,1.62,16)];
+    const start=new T.Vector3();
+    let dest=0,u=1,delay=0;
+    function resetBird(){
+      dest=i; u=1; delay=4+i;
+      node.position.copy(stops[dest]);
+      node.rotation.y=Math.PI;
+    }
+    function flyBird(p:T.Vector3,dt:number,noisy:boolean){
+      const d=node.position.distanceTo(p);
+      delay-=dt;
+      if(u===1 && (delay<=0 || d<(noisy?3.4:hidden?.54:1.58))){
+        start.copy(node.position);
+        dest=(dest+1)%3;
+        if(stops[dest].distanceTo(p)<1.6) dest=(dest+1)%3;
+        u=0;
+        node.rotation.y=Math.atan2(stops[dest].x-start.x,stops[dest].z-start.z);
+      }
+      if(u<1){
+        u=Math.min(1,u+dt*.51);
+        node.position.lerpVectors(start,stops[dest],u*u*(3-2*u));
+        node.position.y+=2.5*Math.sin(Math.PI*u);
+        if(u===1) delay=3.6+i*1.2;
+      }
+      head.position.y=.12-(u===1?.06*Math.max(0,Math.sin(t*5)):0);
+      wings.forEach((wing,j)=>wing.rotation.z=(j?1:-1)*(u===1?-.29:Math.sin(24*t)*.98));
+    }
+    return {resetBird,flyBird};
+  });
   let listenAt = 0, startledUntil = 0, mouseAlert = 0;
   const sound = new T.Vector3();
   function listen(p: T.Vector3, radius: number) {
@@ -405,7 +450,10 @@ export function playground(
     const i = nearby(p);
     if (i < 0) return false;
     aimed = i;
-    wind = hidden ? 0.56 : 0.39;
+    // A quiet ambush buys a short head start before prey can bolt.
+    wind = hidden ? 0.36 : 0.39;
+    if (hidden && i===0) freeze=t+.24;
+    if (hidden && i===1) wait=Math.max(wait,.24);
     f.subVectors(animals[i].position, p).setY(0).normalize();
     return true;
   }
@@ -423,7 +471,13 @@ export function playground(
     }
     f.subVectors(a, p).setY(0).normalize();
     v.setScalar(0);
-    if (wind < 0.23 && p.distanceTo(a) > 0.48) v.copy(f).multiplyScalar(3.55);
+    if (wind < 0.23 && p.distanceTo(a) > 0.48) {
+      const lead = aimed===0 ? .13 : aimed===1 && hop ? .11 : 0;
+      next.copy(a);
+      if (aimed===0 && t>=freeze) next.addScaledVector(dir,lead);
+      if (aimed===1 && hop) next.lerp(hopTo,lead);
+      v.subVectors(next,p).setY(0).normalize().multiplyScalar(3.55);
+    }
     if (wind <= 0) {
       if (reachable(p, aimed, 0.64)) capture(aimed);
       else {
@@ -553,6 +607,7 @@ export function playground(
   }
   function reset() {
     mintReady = 0;
+    birds.forEach(b=>b.resetBird());
     listenAt = startledUntil = mouseAlert = 0;
     station.reset();
     release();
@@ -585,6 +640,7 @@ export function playground(
     t += dt;
     hidden = still;
     listen(p,noise);
+    for(const bird of birds) bird.flyBird(p,dt,t<startledUntil);
     playTick(p, f, dt, idle);
     chase(p, dt);
     wildlife(p, dt);
