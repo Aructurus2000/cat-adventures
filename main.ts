@@ -1,3 +1,4 @@
+import { windLab } from "./wind";
 import { pool } from "./pool";
 import { instincts } from "./instincts";
 import { playground } from "./playground";
@@ -108,6 +109,9 @@ async function boot() {
   }
   const pond = roomMode ? null : pool(scene);
   let swimming = false, wading = false;
+  let wind: ReturnType<typeof windLab> | undefined;
+  let board: R.RigidBody | undefined, spring: R.Collider | undefined;
+  let pad: T.Mesh | undefined, compression = 0, bounce = 0;
   let wall: R.Collider,
     shelf: R.Collider,
     trunk: R.Collider,
@@ -263,7 +267,7 @@ async function boot() {
       0.3,
       ball,
     );
-    shape(bob, slate, 0, 2, 0, 0.052, 4, 0.052);
+    wind = windLab(scene, toy);
     block(3.24, 0.85, 5.6, 0.09, 1.7, 0.09);
     block(2.8, 1.7, 5.6, 0.97, 0.08, 0.09);
     props.push({
@@ -314,6 +318,23 @@ async function boot() {
     block(-7.5, 0.007, 4, 2, 0.014, 9, 0x8edaf5).setFriction(0.08);
     prop(-1.2, 0.16, 9.47, 0.56, 0.3, 0.4, 0.63, 0xc88746).collider(0).setFriction(0.7);
     prop(1.2, 0.16, 9.47, 0.3, 0.3, 0.3, 1.05, 0x586677);
+    block(-8,0.76,9.32,1.5,1.52,0.42);
+    block(-8,1.85,7.45,2.1,0.08,0.08);
+    for (const x of [-9,-7]) block(x,0.91,7.45,0.07,1.82,0.07);
+    prop(-8,0.13,8.55,0.22,0.22,0.22,0.135,0xffd248);
+    spring = block(-3,0.09,8.86,1.8,0.18,1.52,slate);
+    spring.setRestitution(0.72);
+    spring.setRestitutionCombineRule(R.CoefficientCombineRule.Max);
+    pad = shape(scene,0xd9639b,-3,0.184,8.86,1.8,0.06,1.52);
+    board = prop(5.6,0.14,9.15,1.44,0.28,0.86,1.5,0x39b9ac);
+    board.lockRotations(true,true);
+    board.setEnabledTranslations(true,true,false,true);
+    board.setLinearDamping(0.46);
+    board.collider(0).setFriction(0.025);
+    board.collider(0).setFrictionCombineRule(R.CoefficientCombineRule.Min);
+    const deck = props.at(-1)!.mesh;
+    for (const x of [-0.33,0.33]) for (const z of [-0.5,0.5])
+      shape(deck,slate,x,-0.19,z,0.13,0.62,0.13,ball);
     lab = playground(scene, world, col, block, prop, props);
     const pivot = world.createRigidBody(
       R.RigidBodyDesc.fixed().setTranslation(6.5, 0.54, 0),
@@ -844,6 +865,8 @@ async function boot() {
     catchPoint = undefined;
     side = 1;
     rig.reset();
+    wind?.reset();
+    bounce = compression = 0;
     pond?.reset();
     swimming = wading = false;
     rig.swim = 0;
@@ -1110,7 +1133,20 @@ async function boot() {
     wading = pond?.tick(prev,speed,vy,paw,dt,props) ?? false;
     swimming = wading && prev.z > 10.92;
     wetTime = wading || exposed || lab?.station.wetPaws ? 8 : Math.max(0, wetTime - dt);
-    const ride = platform?.step(world, col, prev, ground, dt);
+    let onBoard = false;
+    let ride = platform?.step(world, col, prev, ground, dt);
+    if (board && ground && Math.abs(prev.z-9.15)<0.55 &&
+        world.castRay(new R.Ray(prev,new V(0,-1,0)),0.38,true,undefined,undefined,col)
+          ?.collider.parent()?.handle === board.handle) {
+      onBoard = true;
+      ride = new V(board.linvel().x,0,0);
+    }
+    wind?.step(prev,dt,props,paw>0.16 && paw-dt<=0.16,forward);
+    if (pad) {
+      compression = Math.max(0,compression-dt*4);
+      pad.scale.y = 0.06 - compression*0.046;
+      pad.position.y = 0.154 + pad.scale.y/2;
+    }
     for (const p of props) {
       p.prev.copy(p.b.translation());
       p.q.copy(p.b.rotation());
@@ -1606,6 +1642,10 @@ async function boot() {
       motor.velocity.lerp(intent.clone().multiplyScalar(1.65), 1 - Math.exp(-9*dt));
       dir.copy(motor.velocity).clampLength(0,1.85);
     } else vy -= 14 * dt;
+    if (bounce) {
+      vy = bounce;
+      bounce = 0;
+    }
     const oldPaw = paw;
     paw = Math.max(0, paw - dt);
     if (hit && !paw) paw = 0.22;
@@ -1692,7 +1732,8 @@ async function boot() {
       dir.setScalar(0);
       motor.velocity.setScalar(0);
     }
-    // Rapier KCC already carries grounded riders. Inherit velocity only on takeoff.
+    // KCC carries kinematic platforms automatically, but not the dynamic cart.
+    if (onBoard && ride && vy <= 0) dir.add(ride);
     if (ride && vy > 0) {
       dir.add(ride);
       motor.velocity.add(ride);
@@ -1705,12 +1746,14 @@ async function boot() {
     const move = ctrl.computedMovement();
 
     // Resolve each closing contact once, independently of the number of slide iterations.
+    let onSpring = false;
     const pushed = new Set<number>();
     slope = 0;
     for (let i = 0; i < ctrl.numComputedCollisions(); i++) {
       const contact = ctrl.computedCollision(i);
       if (!contact) continue;
       const n = new V().copy(contact.normal1);
+      if (spring && contact.collider?.handle === spring.handle && n.y > 0.85) onSpring = true;
       if (n.y > 0.75) slope = Math.atan2(-n.dot(forward), n.y);
       const other = contact.collider?.parent();
       if (!roomMode && Math.abs(n.y) < 0.35 && other) {
@@ -1756,6 +1799,11 @@ async function boot() {
     ground = vy <= 0 && (ctrl.computedGrounded() || !!closeSupport);
     if (ground) {
       if (!wasGround) {
+        if (onSpring && vy < -4.15 && !low) {
+          compression = 1;
+          bounce = Math.min(5.1,-vy*0.59);
+          ground = false;
+        }
         const impact = roomMode ? 0 : Math.min(1, Math.max(0, (-vy - 7) / 4));
         recoilSpeed = Math.max(recoilSpeed, impact * 19);
         land = 0.14 + impact * 0.1;
@@ -2051,6 +2099,9 @@ async function boot() {
       hint.textContent = room.hint(prev) || hint.textContent;
     if (lab && ground && !route.length)
       hint.textContent = lab.hint(prev, forward) || hint.textContent;
+    if (wind && prev.x < -6.5 && prev.z > 5) hint.textContent = "Поток воздуха · толкни лёгкий куб к вентилятору";
+    if (board && prev.distanceTo(board.translation()) < 1.8) hint.textContent = "Тележка · толкни сбоку или запрыгни сверху";
+    if (spring && Math.hypot(prev.x+3,prev.z-8.86)<1.5) hint.textContent = "Прыгни на розовую подушку";
     if (pond && prev.z > 8 && Math.abs(prev.x) < 3)
       hint.textContent = swimming ? "WASD · к песчаному склону для выхода" : "Бассейн · толкни дерево и металл в воду";
     if (habit) hint.textContent = "";
