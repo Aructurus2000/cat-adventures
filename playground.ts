@@ -1,3 +1,4 @@
+import {neighbors} from "./neighbors";
 import {childEpisode} from "./child";
 import { care } from "./care";
 import * as T from "three";
@@ -662,8 +663,10 @@ export function playground(
     return peak / b.mass();
   }
   const child=childEpisode(scene,world,col);
+  const social=neighbors(scene,world,col,child.reward);
   function reset() {
     child.reset();
+    social.reset();
     mintReady = 0;
     listenAt = startledUntil = mouseAlert = 0;
     station.reset();
@@ -698,7 +701,9 @@ export function playground(
     noise: number,
     f: T.Vector3,
     idle: boolean,
+    swipe=false,
   ) {
+    social.tick(p,dt,noise,still && (near(p,8.4,7.5,.59) || (Math.abs(p.x+5)<.5 && Math.abs(p.z-6.9)<1.5)),swipe,idle || still);
     t += dt;
     hidden = still;
     listen(p,noise);
