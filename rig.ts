@@ -149,6 +149,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
   cat.parent!.add(helper);
   let clock = 0,
     probe = 0,
+    balance = 0,
     roll = 0;
   const point = new T.Vector3(),
     down = new T.Vector3(0, -1, 0);
@@ -169,7 +170,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       controls.lap =
         0;
     for (const l of legs) l.supported = false;
-    clock = probe = roll = 0;
+    clock = probe = balance = roll = 0;
     for (const l of legs) {
       l.floor = 0;
       l.planted = false;
@@ -548,7 +549,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
               if (l.planted) l.anchor.copy(point);
             }
           }
-          l.supported = !!hit;
+          l.supported = !!hit && (!lab || hit.toi <= .55);
           l.floor = hit ? clamp(0.39 - hit.toi, -0.11, 0.16) : 0;
         }
         if (l.supported && (!swing || speed < 0.04)) {
@@ -715,8 +716,12 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     let missing=0;
     if(lab && ground && !grip) for(const leg of legs)
       if(!leg.supported) missing+=leg.side;
-    roll = clamp(bank / .484 + missing*.085, -.24, .24);
-    if(missing) tail[0].rotation.y += missing*.11*damp;
+    balance += (missing*.085-balance)*(1-Math.exp(-dt*(missing?13:7)));
+    roll = clamp(bank / .484 + balance, -.24, .24);
+    if(lab && ground && !grip) {
+      tail[0].rotation.y += balance*1.4*damp;
+      root.position.x += (balance*.24-root.position.x)*damp;
+    } else root.position.x *= 1-damp;
   }
   return Object.assign(controls, { pose, reset, legs, root, jaw });
 }

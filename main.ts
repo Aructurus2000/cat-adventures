@@ -707,13 +707,26 @@ async function boot() {
       col,
     );
   }
+  const burst = "тыгыдык", centerRun = new V(), targetRun = new V();
+  let nextRun = 0;
+  function runSpace() {
+    const p=body.translation();
+    if (p.y<.33 || p.y>.37 || Math.abs(p.x)>7 || Math.abs(p.z)>7) return false;
+    // The lab floor is continuous here. Reserve the full circle plus body clearance.
+    for(const sign of [1,-1]) {
+      centerRun.set(p.x+sign*.89,.46,p.z);
+      if(!world.intersectionWithShape(centerRun,new T.Quaternion(),
+        new R.Cylinder(.43,1.49),undefined,undefined,col)) return true;
+    }
+    return false;
+  }
   function idle(seconds: number) {
     if (
       paused ||
       document.hidden ||
       keys.size ||
       !ground ||
-      (speed > 0.035 && !mind?.approaching && !mind?.retreating) ||
+      (speed > 0.035 && habit!==burst && !mind?.approaching && !mind?.retreating) ||
       branch >= 0 ||
       route.length ||
       spin ||
@@ -747,6 +760,11 @@ async function boot() {
       } else if (choice >= 0) {
         habit = habits[options[choice % options.length]];
         choice = -1;
+      } else if (lab && mind && !hot && !mint && !scratch && !mind.investigating &&
+                 quiet>=30 && !wetTime && performance.now()>=nextRun && runSpace()) {
+        habit=burst;
+        mind.state.reason=burst;
+        nextRun=performance.now()+90000;
       } else if (mint && lab && mind && !mind.investigating &&
         !world.intersectionWithShape(new V().copy(body.translation()), new T.Quaternion(),
           new R.Cylinder(0.26, 0.61), undefined, undefined, col)) {
@@ -774,6 +792,10 @@ async function boot() {
       age = 0;
     } else {
       age += seconds;
+      if(habit===burst){
+        if(age>=1.94 || !safeFloor()) interrupt();
+        return;
+      }
       if (!safeFloor() || (habit === habits[3] && !reachable())) interrupt();
       else if (mind && habit === mintAction) {
         if (age > 5.5) {
@@ -883,6 +905,7 @@ async function boot() {
     air = speed = 0;
     rig.root.rotation.set(0, 0, 0);
     grip = undefined;
+    nextRun=0;
     descending = undefined;
     wetTime = 0;
     recoil = recoilSpeed = rig.recoil = 0;
@@ -1109,6 +1132,7 @@ async function boot() {
   });
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onmousedown = (e) => {
+    if(habit===burst) interrupt();
     canvas.focus({ preventScroll: true });
     if (document.pointerLockElement !== canvas) {
       if (e.button === 0 && !ui("bones").checked)
@@ -1276,7 +1300,7 @@ async function boot() {
       descending = undefined;
     }
     if (!roomMode && requested && drive < 0 && ground && !low && !rolling &&
-        !route.length && !lab?.station.carrying && !lab?.station.busy) {
+        !route.length && (!lab?.station.busy || lab.station.carrying)) {
       const lower = (rim: T.Vector3, end: T.Vector3, hold: Grip) => {
         for (const [a, b] of [[prev, rim], [rim, end]]) {
           const count = Math.ceil(a.distanceTo(b) / 0.055);
@@ -1556,6 +1580,25 @@ async function boot() {
     }
 
     dir.copy(motor.velocity);
+    if(habit===burst && ground && !keys.size && !paused && !document.hidden){
+      const u=Math.min(1,age/1.94);
+      const turn=2*Math.PI*u;
+      const radius=prev.x-centerRun.x;
+      const z=prev.z-centerRun.z;
+      // Follow the tangent with radial feedback. KCC still sweeps every step.
+      const omega=3.24*(1-.68*Math.cos(turn));
+      targetRun.set(-z,0,radius).multiplyScalar(omega);
+      const correction=(.89-Math.hypot(radius,z))*5;
+      targetRun.x+=radius*correction;
+      targetRun.z+=z*correction;
+      targetRun.multiplyScalar(Math.min(1,age*6,(1.94-age)*6));
+      const chestRun=prev.clone().setY(prev.y+.04);
+      if(!planner.clear(chestRun,chestRun.clone().addScaledVector(targetRun,.09))) interrupt();
+      else {
+        dir.copy(targetRun);
+        if(dir.lengthSq()>.01) forward.copy(dir).normalize();
+      }
+    }
     if (ground && !rolling) lab?.pounce(prev, forward, dir, dt);
     if (
       mind?.approaching &&
@@ -2100,6 +2143,7 @@ async function boot() {
                 ? "W　к краю · E　прыгнуть"
                 : "E　на метку"
             : "";
+
     if (branch >= 0 && !route.length && !guided)
       hint.textContent = "WASD — идти · E + направление — на ветку";
     if (climbing)
@@ -2134,6 +2178,7 @@ async function boot() {
       hint.textContent = room.hint(prev) || hint.textContent;
     if (lab && ground && !route.length)
       hint.textContent = lab.hint(prev, forward) || hint.textContent;
+    if(branch===0 && !route.length && lab?.station.carrying) hint.textContent="S + E · спуститься с мячом · E отпустить";
     if (wind && !lab?.station.carrying && !climbing && !surfaceNear && prev.x < -6.5 && prev.z > 5) hint.textContent = "Поток воздуха · толкни лёгкий куб к вентилятору";
     if (board && prev.distanceTo(board.translation()) < 1.8) hint.textContent = "Тележка · толкни сбоку или запрыгни сверху";
     if (spring && Math.hypot(prev.x+3,prev.z-8.86)<1.5) hint.textContent = "Прыгни на розовую подушку";
