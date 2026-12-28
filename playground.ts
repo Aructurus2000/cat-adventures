@@ -1,3 +1,4 @@
+import {childEpisode} from "./child";
 import { care } from "./care";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
@@ -660,7 +661,9 @@ export function playground(
     );
     return peak / b.mass();
   }
+  const child=childEpisode(scene,world,col);
   function reset() {
+    child.reset();
     mintReady = 0;
     listenAt = startledUntil = mouseAlert = 0;
     station.reset();
@@ -707,12 +710,14 @@ export function playground(
     const contact = ceramic.visible && !cup.isSleeping() ? impact(cup) : 0;
     if (contact > 1.75 || (fallSpeed > 1.65 && descent < fallSpeed-.4)) {
       origin.copy(cup.translation());
+      child.hear(origin);
       cup.setEnabled(false);
       ceramic.visible = false;
       life = 9;
     }
     fallSpeed = descent;
     if (!crease.visible && !carton.isSleeping() && impact(carton) > 1.9) {
+      child.hear(carton.translation());
       crease.visible = true;
       card.scale.set(0.45, 0.34, 0.43);
       carton.collider(0).setShape(new R.Cuboid(.225,.17,.215));
@@ -748,6 +753,7 @@ export function playground(
       ring.position.copy(glow.position);
       return daylight;
     },
+    child,
     sheltered: (p: R.Vector) => near(p, 8.4, 7.5, 0.59),
     interact,
     station,
