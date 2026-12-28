@@ -49,7 +49,9 @@ async function boot() {
   scene.background = new T.Color(0xc8e1eb);
   const sun = new T.DirectionalLight(0xfff4dc, 2);
   sun.position.set(5, 9, 4);
-  scene.add(sun, new T.HemisphereLight(0xffffff, 0x829bad, 1.8));
+  const skyLight=new T.HemisphereLight(0xffffff, 0x829bad, 1.8);
+  scene.add(sun,skyLight);
+  const daySky=new T.Color(0xc8e1eb),nightSky=new T.Color(0x32446a);
   const custom = () => !!document.querySelector("select")!.selectedIndex;
   function resize() {
     const k = Math.min(
@@ -111,7 +113,7 @@ async function boot() {
   let diving=false, breath=7;
   let swimming = false, wading = false;
   let wind: ReturnType<typeof windLab> | undefined;
-  let board: R.RigidBody | undefined, spring: R.Collider | undefined;
+  let bin: R.RigidBody | undefined, board: R.RigidBody | undefined, spring: R.Collider | undefined;
   let pad: T.Mesh | undefined, compression = 0, bounce = 0;
   let wall: R.Collider,
     shelf: R.Collider,
@@ -337,6 +339,18 @@ async function boot() {
     for (const x of [-0.33,0.33]) for (const z of [-0.5,0.5])
       shape(deck,slate,x,-0.19,z,0.13,0.62,0.13,ball);
     lab = playground(scene, world, col, block, prop, props);
+    // One sliding crate with an open top. Child meshes inherit the floor scale.
+    bin=prop(3,.05,7.45,1.8,.1,1.6,1.15,0x508486);
+    bin.lockRotations(true,true);
+    bin.collider(0).setFriction(.18);
+    const floor=props.at(-1)!.mesh;
+    for(const sign of [-1,1]){
+      for(const [x,z,w,d] of [[.86*sign,0,.08,1.6],[0,.76*sign,1.64,.08]]){
+        world.createCollider(R.ColliderDesc.cuboid(w/2,.21,d/2)
+          .setTranslation(x,.26,z).setMass(.13).setFriction(.42),bin);
+        shape(floor,0x68b6ad,x/1.8,2.6,z/1.6,w/1.8,4.2,d/1.6);
+      }
+    }
     const pivot = world.createRigidBody(
       R.RigidBodyDesc.fixed().setTranslation(6.5, 0.54, 0),
     );
@@ -1249,6 +1263,12 @@ async function boot() {
       onBoard = true;
       ride = new V(board.linvel().x,0,0);
     }
+    if(bin && ground && prev.distanceTo(bin.translation())<1.5 &&
+      world.castRay(new R.Ray(prev,new V(0,-1,0)),.39,true,undefined,undefined,col)
+        ?.collider.parent()?.handle===bin.handle){
+      onBoard=true;
+      ride=new V().copy(bin.linvel()).setY(0);
+    }
     wind?.step(prev,dt,props,paw>0.16 && paw-dt<=0.16,forward);
     if (pad) {
       compression = Math.max(0,compression-dt*4);
@@ -1996,7 +2016,14 @@ async function boot() {
             !document.hidden &&
             !keys.size,
         );
-        lab?.sunshine(rain);
+        if(lab){
+          const light=lab.sunshine(rain);
+          sun.intensity=(rain ? 1 : 2)*light;
+          sun.color.setRGB(1,.62+.29*light,.38+.34*light);
+          skyLight.intensity=1.05+.75*light;
+          skyLight.color.setRGB(.56+.44*light,.71+.29*light,1);
+          (scene.background as T.Color).lerpColors(nightSky,daySky,light);
+        }
         lab?.station.tick(
           prev,
           forward,
@@ -2244,7 +2271,7 @@ async function boot() {
       hint.textContent = room.hint(prev) || hint.textContent;
     if (lab && ground && !route.length)
       hint.textContent = lab.hint(prev, forward) || hint.textContent;
-    if(branch===0 && !route.length && lab?.station.carrying) hint.textContent="S + E · спуститься с мячом · E отпустить";
+    if(branch===0 && !route.length && lab?.station.carrying) hint.textContent="S + E · спуститься с предметом · E отпустить";
     if (wind && !lab?.station.carrying && !climbing && !surfaceNear && prev.x < -6.5 && prev.z > 5) hint.textContent = "Поток воздуха · толкни лёгкий куб к вентилятору";
     if (board && prev.distanceTo(board.translation()) < 1.8) hint.textContent = "Тележка · толкни сбоку или запрыгни сверху";
     if (spring && Math.hypot(prev.x+3,prev.z-8.86)<1.5) hint.textContent = "Прыгни на розовую подушку";

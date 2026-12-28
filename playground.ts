@@ -236,7 +236,7 @@ export function playground(
     }
     function flyBird(p:T.Vector3,dt:number,noisy:boolean){
       const d=node.position.distanceTo(p);
-      delay-=dt;
+      delay-=dt*(daylight < .2 ? .12 : 1);
       if(u===1 && (delay<=0 || d<(noisy?3.4:hidden?.54:1.58))){
         start.copy(node.position);
         dest=(dest+1)%3;
@@ -255,6 +255,7 @@ export function playground(
     }
     return {resetBird,flyBird};
   });
+  let daylight=1;
   let listenAt = 0, startledUntil = 0, mouseAlert = 0;
   const sound = new T.Vector3();
   function listen(p: T.Vector3, radius: number) {
@@ -626,6 +627,8 @@ export function playground(
     cup.setEnabled(true);
     ceramic.visible = true;
     card.scale.copy(original);
+    carton.collider(0).setShape(new R.Cuboid(.21,.215,.215));
+    carton.collider(0).setMass(.48);
     crease.visible = false;
     for (const m of bits) m.visible = false;
   }
@@ -657,6 +660,8 @@ export function playground(
     if (!crease.visible && !carton.isSleeping() && impact(carton) > 1.9) {
       crease.visible = true;
       card.scale.set(0.45, 0.34, 0.43);
+      carton.collider(0).setShape(new R.Cuboid(.225,.17,.215));
+      carton.collider(0).setMass(.48);
       crease.rotation.z = 0.56;
     }
     if (life > 0) {
@@ -681,9 +686,11 @@ export function playground(
     curious,
     smell() { mintReady = t + 75; },
     sunshine(rain: boolean) {
-      glow.visible = ring.visible = !rain;
+      daylight=T.MathUtils.smoothstep(Math.cos(t*Math.PI/90),-.52,.6);
+      glow.visible = ring.visible = !rain && daylight>.25;
       glow.position.set(-2 + 0.54 * Math.sin(t * 0.13), 0.045, 4.75 + 2.45 * Math.sin(t * 0.078));
       ring.position.copy(glow.position);
+      return daylight;
     },
     sheltered: (p: R.Vector) => near(p, 8.4, 7.5, 0.59),
     interact,

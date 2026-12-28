@@ -227,7 +227,10 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     const chip = part(0x613a20, 0.16, 0.26, 0.51, new T.BoxGeometry(), board.mesh);
     chip.scale.set(0.5, 0.04, 0.04);
     chip.rotation.z = 0.42;
-    return { ...board, chip };
+    const split = part(0x643518, -.18, .06, -.51, new T.BoxGeometry(), board.mesh);
+    split.scale.set(.58,.035,.045);
+    split.rotation.z=-.59;
+    return { ...board, chip, split };
   });
   const can = toy(
     "tin",
@@ -263,13 +266,27 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     wet = false,
     splash = 1,
     side = 1;
+  // Register loose single-shape toys once. Keep a small sweep skin at floor contact.
+  const cargo = props.flatMap(({b,mesh}) => {
+    if (!b.isDynamic() || b.numColliders()!==1 || b.collider(0).mass()>.16) return [];
+    const shape=b.collider(0).shape;
+    if(shape instanceof R.Ball && shape.radius<=.12)
+      return [{b,mesh,name:"мяч",probe:new R.Ball(shape.radius-.005) as R.Shape}];
+    if(!(shape instanceof R.Cuboid)) return [];
+    const {x,y,z}=shape.halfExtents;
+    if(Math.max(x,y,z)>.12) return [];
+    b.enableCcd(true);
+    return [{b,mesh,name:"кубик",probe:new R.Cuboid(x-.005,y-.005,z-.005) as R.Shape}];
+  });
+  let item=cargo[0];
   const q = new T.Quaternion(),
-    probe = new R.Ball(0.105),
+
     delta = new V(),
     mouth = new V(),
     last = new V();
-  const ignore = (c: R.Collider) => c.handle !== ball.b.collider(0).handle;
+  const ignore = (c: R.Collider) => c.handle !== item.b.collider(0).handle;
   function path(a: T.Vector3, b: T.Vector3) {
+    q.copy(item.b.rotation());
     delta.subVectors(b, a);
     const length = delta.length();
     return (
@@ -278,7 +295,7 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
         a,
         q,
         delta.normalize(),
-        probe,
+        item.probe,
         length,
         true,
         undefined,
@@ -292,10 +309,10 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
   function release() {
     if (!carrying) return;
     carrying = false;
-    ball.b.setTranslation(last, true);
-    ball.b.setEnabled(true);
-    ball.b.setLinvel(new V(0, -0.24, 0), true);
-    ball.b.setAngvel(new V(), true);
+    item.b.setTranslation(last, true);
+    item.b.setEnabled(true);
+    item.b.setLinvel(new V(0, -0.24, 0), true);
+    item.b.setAngvel(new V(), true);
   }
   function follow(jaw: T.Bone) {
     if (!carrying) return;
@@ -309,12 +326,12 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
       if (target.distanceTo(chest) < .33) continue;
       if (path(last,target) && path(chest,target)) {
         last.copy(target);
-        ball.mesh.position.copy(last);
+        item.mesh.position.copy(last);
         return;
       }
     }
     if (last.distanceTo(chest) > .8) release();
-    else ball.mesh.position.copy(last);
+    else item.mesh.position.copy(last);
   }
   function show() {
     water.visible = sips > 0;
@@ -336,9 +353,11 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     treat.visible = true;
     squash = 0;
     ball.mesh.scale.setScalar(0.22);
-    boards.forEach(board => board.chip.visible = false);
+    boards.forEach(board => board.split.visible = board.chip.visible = false);
     dent.visible = false;
     can.mesh.scale.set(0.31, 0.46, 0.31);
+    can.b.collider(0).setShape(new R.Cylinder(.23,.155));
+    can.b.collider(0).setMass(materials.tin.mass);
     for (const w of waves) w.w = 0;
     immersed.clear();
     drops.forEach((m) => (m.visible = false));
@@ -350,14 +369,19 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     treat.position,
   ];
   function select(p: T.Vector3, f: T.Vector3) {
-    if (carrying) return "отпустить мяч";
-    const ballPos = new V().copy(ball.b.translation());
-    if (
-      p.distanceTo(ballPos) < 0.815 &&
-      delta.subVectors(ballPos, p).dot(f) > 0.14 &&
-      path(p, ballPos)
-    )
-      return "взять мяч";
+    if (carrying) return "отпустить "+item.name;
+    let best=.815, chosen: typeof item | undefined;
+    for(const candidate of cargo){
+      if(!candidate.b.isEnabled()) continue;
+      const pos=new V().copy(candidate.b.translation()), d=p.distanceTo(pos);
+      if(d>=best || delta.subVectors(pos,p).dot(f)<=.14) continue;
+      item=candidate;
+      if(path(p,pos)){chosen=candidate;best=d;}
+    }
+    if(chosen){
+      item=chosen;
+      return "взять "+item.name;
+    }
     if (p.y > 0.46) return "";
     for (const [i, v] of targets.entries()) {
       if (i === 2 && !treat.visible) continue;
@@ -397,9 +421,9 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
       release();
       return true;
     }
-    if (name === "взять мяч") {
-      last.copy(ball.b.translation());
-      ball.b.setEnabled(false);
+    if (name.startsWith("взять ")) {
+      last.copy(item.b.translation());
+      item.b.setEnabled(false);
       carrying = true;
     } else if (name === "налить воду") sips = 6;
     else if (name === "насыпать корм") food = 3;
@@ -501,11 +525,14 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
       action = "";
       show();
     }
-    for (const {b, chip} of boards)
-      if (!chip.visible && !b.isSleeping() && impact(b) > materials.wood.dent)
-        chip.visible = true;
+    for (const {b, chip, split} of boards) {
+      if(split.visible || b.isSleeping()) continue;
+      const force=impact(b);
+      if(force>materials.wood.dent) chip.visible=true;
+      if(force>materials.wood.dent*1.45) split.visible=true;
+    }
     squash = Math.max(0, squash - dt * 1.6);
-    if (!carrying && !ball.b.isSleeping() && impact(ball.b) > 1.8) squash = 0.18;
+    if (ball.b.isEnabled() && !ball.b.isSleeping() && impact(ball.b) > 1.8) squash = 0.18;
     ball.mesh.scale.set(0.22*(1+squash/2),0.22*(1-squash),0.22*(1+squash/2));
     pad.scale.y =
       action === "помять подушку" ? 0.07 + 0.02 * Math.cos(time * 16) : 0.092;
@@ -516,6 +543,8 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     ) {
       dent.visible = true;
       can.mesh.scale.set(0.33, 0.393, 0.29);
+      can.b.collider(0).setShape(new R.Cylinder(.1965,.155));
+      can.b.collider(0).setMass(materials.tin.mass);
     }
   }
   reset();
