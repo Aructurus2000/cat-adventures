@@ -417,7 +417,11 @@ async function boot() {
       toggle.blur();
     };
   }
-  let gripLabel = "";
+  const drape = wind && world.createCollider(
+    R.ColliderDesc.cuboid(.79,.83,.012).setTranslation(-8,.98,7.45)
+  );
+  if (drape) register({collider:drape,label:"Штора",mode:"climb",sideways:true});
+  let gripLabel = "", fabricGrace = 0;
 
   const cadence = (v: number) =>
     roomMode ? (v > 3 ? 10 : 13) : 13 - 3 * T.MathUtils.smoothstep(v, 2.3, 4.8);
@@ -867,6 +871,7 @@ async function boot() {
     catchPoint = undefined;
     side = 1;
     rig.reset();
+    fabricGrace=0;
     wind?.reset();
     bounce = compression = 0;
     pond?.reset();
@@ -1328,7 +1333,8 @@ async function boot() {
         ? Math.min(6, approach + 1)
         : 0;
     if (!route.length) {
-      if (climbing && grip && (jump || action || (!drive && !axis))) {
+      fabricGrace = grip?.surface.collider === drape && climbing ? (drive || axis ? .18 : Math.max(0,fabricGrace-dt)) : 0;
+      if (climbing && grip && (jump || action || (!drive && !axis && !fabricGrace))) {
         climbing = false;
         releaseLock = true;
         approach = 0;
@@ -1373,10 +1379,15 @@ async function boot() {
       const dy = drive * dt * tuning.climb * (drive > 0 ? 1 - 0.24 * Math.min(1, wetTime / 4) : 1);
       const next = prev
         .clone()
-        .addScaledVector(normal, (0.35 - grip.distance) * 0.3);
+        .addScaledVector(normal, ((lab?.station.carrying ? .42 : .35) - grip.distance) * 0.3);
       next.y += dy;
+      if(surface.collider===drape){
+        next.y=Math.min(next.y,1.49);
+
+      }
       if (surface.sideways && axis)
         next.addScaledVector(new V(normal.z, 0, -normal.x), axis * dt * 1.15);
+      if(surface.collider===drape) next.x=T.MathUtils.clamp(next.x,-8.61,-7.39);
       // Keep the lower paws on this same face until the chest clears the rim.
       const probe = next.clone().setY(next.y - 0.19);
       const support = contact(world, col, surfaces, probe, forward, 0.52);
@@ -1955,6 +1966,7 @@ async function boot() {
     rig.drink += ((lab?.station.eating ? 1 : 0) - rig.drink) * blend;
     rig.knead += ((lab?.station.knead ? 1 : 0) - rig.knead) * blend;
     rig.rub += ((minting && age > 1.4 && age < 3 ? 1 : lab?.station.rub ?? 0) - rig.rub) * blend;
+    rig.fabric = climbing && grip?.surface.collider===drape ? wind?.paw : undefined;
     rig.bite += ((lab?.station.carrying ? 1 : 0) - rig.bite) * blend;
     rig.swim += ((swimming ? 1 : 0) - rig.swim) * blend;
     rig.low = resting ? 2 : low ? 1 : 0;
@@ -2122,7 +2134,7 @@ async function boot() {
       hint.textContent = room.hint(prev) || hint.textContent;
     if (lab && ground && !route.length)
       hint.textContent = lab.hint(prev, forward) || hint.textContent;
-    if (wind && prev.x < -6.5 && prev.z > 5) hint.textContent = "Поток воздуха · толкни лёгкий куб к вентилятору";
+    if (wind && !lab?.station.carrying && !climbing && !surfaceNear && prev.x < -6.5 && prev.z > 5) hint.textContent = "Поток воздуха · толкни лёгкий куб к вентилятору";
     if (board && prev.distanceTo(board.translation()) < 1.8) hint.textContent = "Тележка · толкни сбоку или запрыгни сверху";
     if (spring && Math.hypot(prev.x+3,prev.z-8.86)<1.5) hint.textContent = "Прыгни на розовую подушку";
     if (pond && prev.z > 8 && Math.abs(prev.x) < 3)

@@ -219,6 +219,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     recoil: 0,
     lean: 0,
     turn: 0,
+    fabric: undefined as undefined | ((p:T.Vector3,dir:T.Vector3,load:number)=>void),
     gripHandle: null as number | null,
     support: [0.5, 0.5],
   };
@@ -593,6 +594,10 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
                 inward,
                 Math.max(0, hit.toi - 0.028 - Math.max(0, step) * 0.62),
               );
+              if (controls.fabric) {
+                controls.fabric(point,inward,Math.min(1,dt*60)*clamp(.5-step*6,0,1));
+                point.addScaledVector(inward,-Math.max(0,step)*.55);
+              }
               upper.parent!.worldToLocal(point).sub(upper.position);
               y = point.y;
               z = point.z;
@@ -706,7 +711,12 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         : 0) -
         grade) *
       (1 - Math.exp(-10 * dt));
-    roll = clamp(bank / 0.484, -0.16, 0.16);
+    // Counterbalance unsupported feet without changing steering or velocity.
+    let missing=0;
+    if(lab && ground && !grip) for(const leg of legs)
+      if(!leg.supported) missing+=leg.side;
+    roll = clamp(bank / .484 + missing*.085, -.24, .24);
+    if(missing) tail[0].rotation.y += missing*.11*damp;
   }
   return Object.assign(controls, { pose, reset, legs, root, jaw });
 }

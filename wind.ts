@@ -47,6 +47,7 @@ export function windLab(scene: T.Scene, toy: R.RigidBody) {
       if(!fixed) points[j].add(d);
     }
     return {
+      points,
       touches(at:T.Vector3){return points.slice(2,end).some(p=>p.distanceToSquared(at)<0.024);},
       reset(){points.forEach((p,i)=>old[i].copy(p.copy(initial[i])));},
       tick(cat:T.Vector3, air:number, dt:number) {
@@ -66,6 +67,8 @@ export function windLab(scene: T.Scene, toy: R.RigidBody) {
           const d=delta.subVectors(points[i],cat);
           if(d.lengthSq()<0.15) points[i].copy(cat).add(d.setLength(0.39));
         }
+        // The tensioned backing limits travel normal to the rail.
+        if(cols>1) for(const p of points) p.z=T.MathUtils.clamp(p.z,7.37,7.53);
         geo.setFromPoints(points);
         if(cols>1) geo.computeVertexNormals();
       }
@@ -74,6 +77,23 @@ export function windLab(scene: T.Scene, toy: R.RigidBody) {
   const cord=lattice(rope,1), curtain=lattice(cloth,7);
   let time=0;
   return {
+    // Interpolate between cloth nodes and transfer stance pressure back to the fabric.
+    paw(at:T.Vector3, inward:T.Vector3, load:number) {
+      const x=T.MathUtils.clamp((at.x+8.8)*3.75,0,5.999);
+      const y=T.MathUtils.clamp((1.81-at.y)*3.75,0,5.999);
+      let depth=0;
+      for(let j=0;j<2;j++) for(let i=0;i<2;i++) {
+        const row=Math.floor(y)+j;
+        const point=curtain.points[row*7+Math.floor(x)+i];
+        const weight=(1-Math.abs(x-Math.floor(x)-i))*(1-Math.abs(y-row));
+        depth+=point.z*weight;
+        if(row && load>0) {
+          point.y-=weight*load*.004;
+          point.z+=weight*load*inward.z*.006;
+        }
+      }
+      at.z=depth-inward.z*.025;
+    },
     reset(){cord.reset();curtain.reset();time=0;},
     step(p:T.Vector3,dt:number,props:{b:R.RigidBody}[],swat:boolean,f:T.Vector3) {
       time+=dt;
