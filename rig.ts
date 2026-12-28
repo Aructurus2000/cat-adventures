@@ -1,3 +1,4 @@
+import { sheet } from "./wind";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
 const clamp = T.MathUtils.clamp;
@@ -580,6 +581,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
             // Project the stance phase onto the contacted face, then solve in shoulder space.
             point.set(l.side * 0.115, front ? 0.55 - step : 0.15 - step, 0);
             cat.localToWorld(point);
+            if(controls.fabric) point.y=clamp(point.y,sheet.top-sheet.height+.025,sheet.top-.035);
             const inward = new T.Vector3(0, 0, -1).applyQuaternion(
               cat.quaternion,
             );
