@@ -2323,7 +2323,8 @@ async function boot() {
     if (wind && !lab?.station.carrying && !climbing && !surfaceNear && prev.x < -6.5 && prev.z > 5) hint.textContent = "Поток воздуха · толкни лёгкий куб к вентилятору";
     if (board && prev.distanceTo(board.translation()) < 1.8) hint.textContent = "Тележка · толкни сбоку или запрыгни сверху";
     if (spring && Math.hypot(prev.x+3,prev.z-8.86)<1.5) hint.textContent = "Прыгни на розовую подушку";
-    if (pond && prev.z > 8 && Math.abs(prev.x) < 3)
+    if (pond && prev.z > 8 && Math.abs(prev.x) < 3 &&
+        (swimming || diving || (!lab?.handlingPrey && !hint.textContent)))
       hint.textContent = diving ? "Воздух "+Math.ceil(breath)+" с · Space вверх · "+pond.fish.hint()
         : swimming ? "WASD · глубже в бассейн · Ctrl нырнуть" : pond.fish.hint();
     if (habit) hint.textContent = "";
