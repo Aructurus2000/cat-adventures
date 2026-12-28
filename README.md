@@ -190,3 +190,12 @@ Design references (MIT, independent implementations, no imported code or assets)
 - [Procedural Spider](https://github.com/majidmanzarpour/threejs-procedural-spider/tree/763f814a8e5b584630a70e911236544f2e5b88e3) — world-space footholds and support plane
 - [Yuka](https://github.com/Mugen87/yuka/tree/10591304811222d6856020d5de129b39ef43b58d/src/steering/behaviors) — arrival, pursuit and avoidance
 - [Cheapwater](https://github.com/mqnc/cheapwater/tree/f892228d701522fb26d8cdbcf0b360767705aedf) — combining local ripple normals
+
+### Nine lives
+
+Room objectives and lives persist locally. R replays the room without restoring lives.
+A severe landing (impact speed above 11.22 m/s, roughly a 4.5 m free fall)
+costs one life. The ninth loss starts a fresh run, preserving achievements
+and unlocked locations. Sandbox trials in the controls panel are isolated.
+R restores the sandbox counter. Low food or water can reduce sandbox sprint
+speed by up to 10%, without costing lives.

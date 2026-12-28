@@ -1,3 +1,4 @@
+import type { progress } from "./progress";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
 type Block = (
@@ -20,7 +21,7 @@ type Prop = (
   color: number,
 ) => R.RigidBody;
 
-export function furnish(scene: T.Scene, block: Block, prop: Prop) {
+export function furnish(scene: T.Scene, block: Block, prop: Prop, game: ReturnType<typeof progress>) {
   const walnut = 0x754337,
     oak = 0xd79059,
     cream = 0xffe4b2,
@@ -175,7 +176,9 @@ export function furnish(scene: T.Scene, block: Block, prop: Prop) {
   let found = false,
     won = false;
   const unlocked = () => found && fallen.size === 3;
+  const ids = [...targets.keys()];
   function status() {
+    game.objectives(ids.reduce((mask,id,i) => fallen.has(id) ? mask | (1 << i) : mask, 0), found);
     const score = fallen.size * 10 + (found ? 20 : 0);
     lamp.material.color.setHex(unlocked() ? 0x84ff98 : red);
     hud.textContent = unlocked()
@@ -203,6 +206,7 @@ export function furnish(scene: T.Scene, block: Block, prop: Prop) {
     if (!atDoor(p)) return false;
     if (unlocked()) {
       won = true;
+      game.finish();
       end.hidden = false;
       document.exitPointerLock?.();
     }
@@ -222,6 +226,7 @@ export function furnish(scene: T.Scene, block: Block, prop: Prop) {
     }
   }
   function hint(p: R.Vector) {
+    if (p.y > 3.18 && p.x > 5.7) return "Высоко · спускайся без заряженного прыжка";
     if (atDoor(p))
       return unlocked()
         ? "E — выйти"
@@ -236,7 +241,16 @@ export function furnish(scene: T.Scene, block: Block, prop: Prop) {
         return "Посмотри на кубик · F / G — удар лапой";
     return "";
   }
-  reset();
+  found = game.run.toy;
+  mouse.visible = !found;
+  ids.forEach((id,i) => {
+    if (!(game.run.cubes & (1 << i))) return;
+    fallen.add(id);
+    const cube = targets.get(id)!;
+    const {x,z} = cube.translation();
+    cube.setTranslation({x,y:.19,z:z+.65},true);
+  });
+  status();
   return {
     crate,
     post,
