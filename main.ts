@@ -1665,6 +1665,7 @@ async function boot() {
         ring.visible = false;
         return;
       }
+      if (requested && lab?.child.collect(prev,true)) { requested=false; return; }
       if (requested && finds.interact(nearbyFind(),true)) {
         requested = false;
         return;
@@ -2126,6 +2127,7 @@ async function boot() {
         step();
         if (acc < dt) break; // Respawn clears the accumulator.
         room?.tick(body.translation(), ground);
+        lab?.child.tick(prev,dt,low);
         lab?.tick(
           prev,
           dt,
@@ -2427,6 +2429,7 @@ async function boot() {
           " с";
     const nearby = finds.note || (!habit && finds.interact(nearbyFind()));
     if (nearby) hint.textContent=nearby;
+    if(ground && !low && !lab?.station.busy && lab?.child.collect(prev)) hint.textContent="E · взять звезду";
     hint.hidden = !hint.textContent;
     lines.visible = ui("debug").checked;
     if (lines.visible) {
