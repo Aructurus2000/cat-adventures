@@ -937,6 +937,14 @@ async function boot() {
     if (code === "KeyR") reset();
     if (room?.done()) return;
     if (rolling) return;
+    if (pond && code==="KeyE" && pond.fish.release()) return;
+    if (pond && (code==="KeyF" || code==="KeyG") && !paw && !route.length &&
+        charge<0 && pond.fish.scoop(code==="KeyF"?-1:1)) {
+      forward.set(0,0,1);
+      side=code==="KeyF"?-1:1;
+      paw=.22;
+      return;
+    }
     if (
       lab &&
       ground &&
@@ -2104,7 +2112,7 @@ async function boot() {
     if (board && prev.distanceTo(board.translation()) < 1.8) hint.textContent = "Тележка · толкни сбоку или запрыгни сверху";
     if (spring && Math.hypot(prev.x+3,prev.z-8.86)<1.5) hint.textContent = "Прыгни на розовую подушку";
     if (pond && prev.z > 8 && Math.abs(prev.x) < 3)
-      hint.textContent = swimming ? "WASD · к песчаному склону для выхода" : "Бассейн · толкни дерево и металл в воду";
+      hint.textContent = swimming ? "WASD · к песчаному склону для выхода" : pond.fish.hint();
     if (habit) hint.textContent = "";
     if (lab)
       ui("clock").textContent =

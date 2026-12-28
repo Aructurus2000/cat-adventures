@@ -37,7 +37,7 @@ export function pool(scene: T.Scene) {
       next = 0.25;
     }
     inside = wet;
-    fish.tick(p,dt);
+    fish.tick(p,dt,speed);
     for (const {b} of props) {
       if (!b.isEnabled() || !b.isDynamic()) continue;
       const q = b.translation();
@@ -80,5 +80,5 @@ export function pool(scene: T.Scene) {
     }
     return wet;
   }
-  return {tick,reset};
+  return {tick,reset,fish};
 }
