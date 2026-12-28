@@ -166,6 +166,7 @@ export function playground(
   for (const s of [-1, 1])
     block(2.8 + s * 0.4, 0.22, -8, 0.09, 0.44, 1.15, 0x8c603e);
   block(2.8, 0.46, -8, 0.9, 0.09, 1.15, 0xb58d62);
+  const entrance = new V(2.8,.116,-7.23);
   const refuge = new V(2.8, 0.116, -8.1);
   const animals = [mouse, frog, fly],
     names = ["мышка", "лягушка", "бабочка"];
@@ -210,7 +211,7 @@ export function playground(
     a.copy(b);
     return true;
   }
-  // Birds share the pool wall, with separate flight lanes on either bank.
+  // Keep each bird on a separate circuit between forage, perch and roost.
   const birds = [-1,1].map((side,i)=>{
     const node=new T.Group();
     scene.add(node);
@@ -225,36 +226,77 @@ export function playground(
       piece(root,0x293347,.155*sign,0,0,.31,.055,.17);
       return root;
     });
-    const stops=[new T.Vector3(1.96*side,.12,9.91),new T.Vector3(3.1*side,1.62,13),
-      new T.Vector3(1.7*side,1.62,16)];
-    const start=new T.Vector3();
-    let dest=0,u=1,delay=0;
+    const index=animals.push(node)-1;
+    names.push("птица");
+    const stops=[new V(2*side,.13,-6.5),
+      i ? new V(3,1.102,-4) : new V(-5,.73,-4),
+      new V(1.96*side,.13,9.84),new V(3.1*side,1.63,13)];
+    const start=new V(),candidate=new V(),last=new V();
+    let dest=0,u=1,delay=0,alarm=0,sense=0,seen=false;
     function resetBird(){
-      dest=i; u=1; delay=4+i;
+      dest=i; u=1; delay=7+i; alarm=sense=0; seen=false;
       node.position.copy(stops[dest]);
       node.rotation.y=Math.PI;
     }
+    function arc(out:T.Vector3,goal:T.Vector3,f:number){
+      out.lerpVectors(start,goal,f*f*(3-2*f));
+      out.y+=Math.min(6,1.7+start.distanceTo(goal)*.31)*Math.sin(Math.PI*f);
+    }
+    function launch(){
+      start.copy(node.position);
+      for(let j=1;j<=stops.length;j++){
+        const k=(dest+j)%stops.length, goal=stops[k];
+        if(goal.distanceTo(start)<.6 || (night() && goal.y<.5)) continue;
+        last.copy(start);
+        let free=true;
+        for(let n=1;n<=18;n++){
+          arc(candidate,goal,n/18);
+          if(!open(last,candidate)){free=false;break;}
+          last.copy(candidate);
+        }
+        if(!free) continue;
+        dest=k; u=alarm=0;
+        node.rotation.y=Math.atan2(goal.x-start.x,goal.z-start.z);
+        return;
+      }
+      delay=.7; alarm=0;
+    }
     function flyBird(p:T.Vector3,dt:number,noisy:boolean){
-      const d=node.position.distanceTo(p);
-      delay-=dt*(daylight < .2 ? .12 : 1);
-      if(u===1 && (delay<=0 || d<(noisy?3.4:hidden?.54:1.58))){
-        start.copy(node.position);
-        dest=(dest+1)%3;
-        if(stops[dest].distanceTo(p)<1.6) dest=(dest+1)%3;
-        u=0;
-        node.rotation.y=Math.atan2(stops[dest].x-start.x,stops[dest].z-start.z);
+      const a=node.position, d=a.distanceTo(p);
+      if(caught===index){
+        wings.forEach((wing,j)=>wing.rotation.z=(j?1:-1)*(.32+.23*Math.sin(29*t)));
+        return;
+      }
+      if(u===1){
+        if(t>=sense){
+          sense=t+.1;
+          seen=d<3.6 && open(a,p);
+        }
+        const heard=noisy && a.distanceTo(sound)<(seen?3.35:1.45);
+        const wary=heard || (seen && d<(hidden ? .45 : p.y<.29 ? .78 : 1.88));
+        if(!alarm && (wary || aimed===index))
+          alarm=t+(heard ? .08 : aimed===index && hidden ? .48 : .26);
+        delay-=dt*(night() ? .08 : rainy ? .45 : 1);
+        if(alarm && t<alarm && a.y<.2){
+          candidate.subVectors(a,p).setY(0).normalize().multiplyScalar(dt*1.06).add(a);
+          if(candidate.z<9.85 && Math.abs(candidate.x)<2.78 && moveSmall(a,candidate))
+            node.rotation.y=Math.atan2(a.x-p.x,a.z-p.z);
+        }
+        if(alarm ? t>=alarm : delay<=0 || (night() && a.y<.5)) launch();
       }
       if(u<1){
-        u=Math.min(1,u+dt*.51);
-        node.position.lerpVectors(start,stops[dest],u*u*(3-2*u));
-        node.position.y+=2.5*Math.sin(Math.PI*u);
-        if(u===1) delay=3.6+i*1.2;
+        u=Math.min(1,u+dt*5/Math.max(5,start.distanceTo(stops[dest])));
+        arc(candidate,stops[dest],u);
+        if(!moveSmall(a,candidate)){ u=.001; launch(); return; }
+        if(u===1) delay=5+i;
       }
-      head.position.y=.12-(u===1?.06*Math.max(0,Math.sin(t*5)):0);
+      head.position.y=alarm?.18:.12-(u===1?.06*Math.max(0,Math.sin(t*5)):0);
       wings.forEach((wing,j)=>wing.rotation.z=(j?1:-1)*(u===1?-.29:Math.sin(24*t)*.98));
     }
-    return {resetBird,flyBird};
+    return {resetBird,flyBird,launch,landed:()=>u===1};
   });
+  let rainy=false;
+  function night(){return daylight<.2;}
   let daylight=1;
   let listenAt = 0, startledUntil = 0, mouseAlert = 0;
   const sound = new T.Vector3();
@@ -286,7 +328,7 @@ export function playground(
         next.y += 1.28 * hop * (1 - hop);
         if (!moveSmall(a, next) || hop === 1) {
           hop = 0;
-          wait = 0.85;
+          wait = rainy ? .54 : .85;
         }
       } else if (a.y > 0.112) {
         moveSmall(a, next.copy(a).setY(Math.max(0.112, a.y - dt * 2)));
@@ -294,14 +336,20 @@ export function playground(
         const danger = (t < startledUntil && a.distanceTo(sound)<3.3) || (!hidden && a.distanceTo(p) < 1.42 && open(a, p));
         const theta = danger ? Math.atan2(a.x - p.x, a.z - p.z) : t * 2;
         hopFrom.copy(a);
-        hopTo.set(
-          T.MathUtils.clamp(a.x + Math.sin(theta) * 0.86, 0.55, 2.9),
-          0.112,
-          T.MathUtils.clamp(a.z + Math.cos(theta) * 0.86, 2.85, 4.45),
-        );
-        if (a.distanceTo(hopTo) > 0.24 && open(a, hopTo)) {
+        // Prefer a landing screened by actual geometry over a blocked straight hop.
+        let score=-Infinity;
+        for(const offset of [0,.85,-.85,1.65,-1.65]){
+          const angle=theta+offset;
+          next.set(T.MathUtils.clamp(a.x+Math.sin(angle)*.86,.55,2.9),.112,
+            T.MathUtils.clamp(a.z+Math.cos(angle)*.86,2.85,4.45));
+          if(a.distanceTo(next)<.24 || !open(a,next)) continue;
+          const value=danger ? next.distanceTo(p)+(open(next,p)?0:.8) : 1;
+          if(value>score){score=value;hopTo.copy(next);}
+          if(!danger) break;
+        }
+        if (score>-Infinity) {
           hop = 0.001;
-          frog.rotation.y = theta + Math.PI;
+          frog.rotation.y = Math.atan2(a.x-hopTo.x,a.z-hopTo.z);
         } else wait = 0.42;
       }
       frog.scale.y = hop ? 1.14 : wait < 0.22 ? 0.74 : 1;
@@ -338,6 +386,7 @@ export function playground(
     return (
       a.distanceTo(p) < r &&
       a.y < p.y + 0.3 &&
+      (i < 3 || birds[i-3].landed()) &&
       (i !== 1 || !hop) &&
       (i !== 2 || !flight) &&
       open(p, a)
@@ -356,6 +405,7 @@ export function playground(
     }
     if (caught === 1) { hop = 0; wait = 0; }
     if (caught === 2) { flight = 0; rest = 0.05; }
+    if (caught >= 3) birds[caught-3].launch();
     if (caught >= 0) cooldown = t + 0.32;
     autoAt = Infinity;
     swatAt = -10;
@@ -422,6 +472,7 @@ export function playground(
           across,
           (caught === 0 ? 0.25 : 0.15) * Math.min(1, u * 2),
         );
+      if (caught >= 3) next.y += .16 * arc;
       if (caught === 1) next.y += 0.245 * arc;
       if (caught === 2) {
         next.y += 0.29 * arc;
@@ -465,7 +516,7 @@ export function playground(
     if (aimed < 0) return;
     const a = animals[aimed].position;
     wind -= dt;
-    if (!open(p, a) || p.distanceTo(a) > 1.55) {
+    if ((aimed>=3 && !birds[aimed-3].landed()) || !open(p, a) || p.distanceTo(a) > 1.55) {
       aimed = -1;
       wind = 0;
       return;
@@ -497,7 +548,7 @@ export function playground(
     }
     mouse.scale.setScalar(1);
     const flee = t < mouseAlert || (a.distanceTo(p) < (hidden ? 0.48 : 2.4) && open(a, p));
-    if (shelter > t) {
+    if (shelter > t && p.distanceTo(a)>.72) {
       mouse.rotation.y += dt * 2;
       return;
     }
@@ -505,21 +556,24 @@ export function playground(
       mouse.rotation.y += dt * Math.sin(t * 6);
       return;
     }
-    if (!flee && Math.sin(t * 1.42) > 0.998) freeze = t + 0.72;
-    if (flee && a.distanceTo(refuge) < 0.22) {
+    if (!night() && !flee && Math.sin(t * 1.42) > 0.998) freeze = t + 0.72;
+    if ((flee || rainy) && p.distanceTo(a)>.72 && a.distanceTo(refuge) < 0.22) {
       shelter = t + 1.5;
       return;
     }
     if (flee || t < runUntil) turn = Math.atan2(p.x - a.x, p.z - a.z);
     if (
-      flee &&
+      (flee || rainy) &&
       a.distanceTo(refuge) < 3.6 &&
       open(a, refuge) &&
       p.distanceTo(refuge) > a.distanceTo(refuge)
     )
       turn = Math.atan2(a.x - refuge.x, a.z - refuge.z);
+    else if ((flee || rainy) && a.distanceTo(entrance)<3.3 &&
+             a.distanceTo(entrance)>.1 && open(a,entrance) && p.distanceTo(entrance)>1)
+      turn=Math.atan2(a.x-entrance.x,a.z-entrance.z);
     else if (!flee) turn += dt * 1.5 * Math.sin(2 * t);
-    const step = dt * (flee || t < runUntil ? 1.63 : 0.62);
+    const step = dt * (flee || t < runUntil ? 1.63 : night() ? .94 : .55);
     for (const angle of [turn, turn + 1.3, turn - 1.3, turn + Math.PI]) {
       dir.set(-Math.sin(angle), 0, -Math.cos(angle));
       if (
@@ -608,10 +662,11 @@ export function playground(
   }
   function reset() {
     mintReady = 0;
-    birds.forEach(b=>b.resetBird());
     listenAt = startledUntil = mouseAlert = 0;
     station.reset();
     release();
+    daylight=1;
+    birds.forEach(b=>b.resetBird());
     cooldown = runUntil = pinUntil = beat = 0;
     perch = flight = hop = freeze = shelter = 0;
     wait = 1.8;
@@ -686,6 +741,7 @@ export function playground(
     curious,
     smell() { mintReady = t + 75; },
     sunshine(rain: boolean) {
+      rainy=rain;
       daylight=T.MathUtils.smoothstep(Math.cos(t*Math.PI/90),-.52,.6);
       glow.visible = ring.visible = !rain && daylight>.25;
       glow.position.set(-2 + 0.54 * Math.sin(t * 0.13), 0.045, 4.75 + 2.45 * Math.sin(t * 0.078));
@@ -708,6 +764,7 @@ export function playground(
       if (held) release();
     },
     hunt,
+    get handlingPrey(){return caught>=0 || aimed>=0;},
     play,
     get swatSide() {
       return swatSide;
@@ -742,6 +799,7 @@ export function playground(
       const i = nearby(p);
       if (i >= 0)
         return names[i] + (hidden ? " · E из засады" : " · E поймать");
+      if (birds.some((bird,i)=>bird.landed() && animals[i+3].position.distanceTo(p)<2.5 && open(p,animals[i+3].position))) return "Птица · C подкрасться · замри перед броском";
       if (byMint(p)) return t < mintReady ? "Мята · интерес угас" : "Мята · замри на 3 секунды";
       const help = station.hint(p, f);
       if (help) return help;
