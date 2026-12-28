@@ -1,3 +1,4 @@
+import { pool } from "./pool";
 import { instincts } from "./instincts";
 import { playground } from "./playground";
 import { furnish } from "./room";
@@ -105,6 +106,8 @@ async function boot() {
       world.createRigidBody(R.RigidBodyDesc.fixed()),
     );
   }
+  const pond = roomMode ? null : pool(scene);
+  let swimming = false, wading = false;
   let wall: R.Collider,
     shelf: R.Collider,
     trunk: R.Collider,
@@ -117,7 +120,17 @@ async function boot() {
     scene.add(grid);
     for (const s of [-1, 1]) {
       block(10 * s, 0.75, 0, 0.2, 1.5, 20);
-      block(0, 0.75, 10 * s, 20, 1.5, 0.2);
+      block(6.5*s, 0.75, 10, 7, 1.5, 0.2);
+      block(3.1*s, 0, 13, 0.2, 3, 6, slate);
+    }
+    block(0, 0.75, -10, 20, 1.5, 0.2);
+    block(0, 0, 16, 6, 3, 0.2);
+    block(0, -1.3, 14.5, 6, 0.2, 3, 0x52869a);
+    const slopeAngle = Math.atan(0.4);
+    block(0, -0.6 - 0.1*Math.cos(slopeAngle), 11.5 - 0.1*Math.sin(slopeAngle),
+      6, 0.2, Math.hypot(3,1.2), 0xe2c694, slopeAngle);
+    for (const s of [-1,1]) {
+      block(2.8*s, 0.012, 9.6, 0.24, 0.024, 0.7, mint);
     }
     for (let i = 1; i <= 6; i++)
       block(
@@ -299,6 +312,8 @@ async function boot() {
     crate = prop(-2.5, 0.34, 6.4, 1.35, 0.66, 0.8, 5, 0xb97a51);
     prop(4.1, 0.38, 5.2, 0.13, 0.14, 0.13, 0.09, 0xeb4776);
     block(-7.5, 0.007, 4, 2, 0.014, 9, 0x8edaf5).setFriction(0.08);
+    prop(-1.2, 0.16, 9.47, 0.56, 0.3, 0.4, 0.63, 0xc88746).collider(0).setFriction(0.7);
+    prop(1.2, 0.16, 9.47, 0.3, 0.3, 0.3, 1.05, 0x586677);
     lab = playground(scene, world, col, block, prop, props);
     const pivot = world.createRigidBody(
       R.RigidBodyDesc.fixed().setTranslation(6.5, 0.54, 0),
@@ -776,6 +791,8 @@ async function boot() {
     }
   }
   function mode() {
+    if (swimming) return "плывёт";
+    if (wading && ground) return "мелководье";
     if (habit) return habit;
     if (spin > 0) return rolling ? "перекат" : "переворот";
     if (resting) return speed > 0.04 ? "ползёт" : "отдых";
@@ -827,6 +844,9 @@ async function boot() {
     catchPoint = undefined;
     side = 1;
     rig.reset();
+    pond?.reset();
+    swimming = wading = false;
+    rig.swim = 0;
     rig.chase = rig.shake = 0;
     rig.stretch = rig.wash = rig.scratch = 0;
     air = speed = 0;
@@ -1087,7 +1107,9 @@ async function boot() {
       attr.needsUpdate = true;
       exposed = !world.castRay(new R.Ray(prev, new V(0,1,0)), 8, true, undefined, undefined, col);
     }
-    wetTime = exposed || lab?.station.wetPaws ? 8 : Math.max(0, wetTime - dt);
+    wading = pond?.tick(prev,speed,vy,paw,dt,props) ?? false;
+    swimming = wading && prev.z > 10.92;
+    wetTime = wading || exposed || lab?.station.wetPaws ? 8 : Math.max(0, wetTime - dt);
     const ride = platform?.step(world, col, prev, ground, dt);
     for (const p of props) {
       p.prev.copy(p.b.translation());
@@ -1577,7 +1599,13 @@ async function boot() {
     } else brace = 0;
     if (blocked && key("KeyH")) dir.setScalar(0);
     braceTap = false;
-    vy -= 14 * dt;
+    if (swimming) {
+      // Critically damped heave. The bank takes over through normal KCC contacts.
+      vy += (58 * (0.035 - prev.y) - 14 * vy) * dt;
+      vy = Math.max(-1.65, vy);
+      motor.velocity.lerp(intent.clone().multiplyScalar(1.65), 1 - Math.exp(-9*dt));
+      dir.copy(motor.velocity).clampLength(0,1.85);
+    } else vy -= 14 * dt;
     const oldPaw = paw;
     paw = Math.max(0, paw - dt);
     if (hit && !paw) paw = 0.22;
@@ -1857,6 +1885,7 @@ async function boot() {
     rig.knead += ((lab?.station.knead ? 1 : 0) - rig.knead) * blend;
     rig.rub += ((minting && age > 1.4 && age < 3 ? 1 : lab?.station.rub ?? 0) - rig.rub) * blend;
     rig.bite += ((lab?.station.carrying ? 1 : 0) - rig.bite) * blend;
+    rig.swim += ((swimming ? 1 : 0) - rig.swim) * blend;
     rig.low = resting ? 2 : low ? 1 : 0;
     const weight = Math.min(1, age * 3, Math.max(0, (4 - age) * 3));
     rig.stretch += ((habit === habits[0] ? weight : 0) - rig.stretch) * blend;
@@ -2022,6 +2051,8 @@ async function boot() {
       hint.textContent = room.hint(prev) || hint.textContent;
     if (lab && ground && !route.length)
       hint.textContent = lab.hint(prev, forward) || hint.textContent;
+    if (pond && prev.z > 8 && Math.abs(prev.x) < 3)
+      hint.textContent = swimming ? "WASD · к песчаному склону для выхода" : "Бассейн · толкни дерево и металл в воду";
     if (habit) hint.textContent = "";
     if (lab)
       ui("clock").textContent =
