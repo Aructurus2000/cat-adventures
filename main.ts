@@ -1,3 +1,4 @@
+import { progress } from "./progress";
 import { sheet, windLab } from "./wind";
 import { pool } from "./pool";
 import { instincts } from "./instincts";
@@ -311,7 +312,8 @@ async function boot() {
     return b;
   }
   let lab: ReturnType<typeof playground> | undefined;
-  const room = roomMode ? furnish(scene, block, prop) : null;
+  const game = progress(!roomMode, params.has("test"));
+  const room = roomMode ? furnish(scene, block, prop, game) : null;
   if (room) {
     crate = room.crate;
     post = room.post;
@@ -934,8 +936,15 @@ async function boot() {
         ? "взлёт"
         : "падение";
   }
+  let recovering = 0;
   function reset() {
-    room?.reset();
+    game.resetDemo();
+    recovering = 0;
+    ui("trial").disabled = false;
+    respawn(true);
+  }
+  function respawn(resetWorld: boolean) {
+    if (resetWorld) room?.reset();
     lab?.reset();
     rig.rub = rig.knead = rig.bite = rig.sun = rig.drink = 0;
     habit = "";
@@ -1000,9 +1009,19 @@ async function boot() {
     ground = jump = hit = false;
     vy = yaw = paw = time = acc = 0;
     forward.set(0, 0, -1);
-    body.setTranslation(prev.set(0, 0.36, 5), true);
+    prev.set(0, 0.36, 5);
+    if (!resetWorld) {
+      // A pushed crate can occupy the checkpoint. Try nearby clear floor first.
+      const rotation = new T.Quaternion();
+      for (const z of [5, 6, 7]) {
+        if ([0, -1, 1, -2, 2, -3, 3].some(x =>
+          !world.intersectionWithShape(prev.set(x,.4,z), rotation, normalShape,
+            undefined, undefined, col))) break;
+      }
+    }
+    body.setTranslation(prev, true);
     body.setNextKinematicTranslation(prev);
-    for (const { b, start, prev, q } of props) {
+    if (resetWorld) for (const { b, start, prev, q } of props) {
       b.setTranslation(prev.copy(start), true);
       b.setRotation(q.identity(), true);
       b.setLinvel(new V(), true);
@@ -1010,6 +1029,15 @@ async function boot() {
     }
     world.step();
   }
+  function loseLife() {
+    if (recovering > 0) return;
+    const restart = game.lose();
+    respawn(restart || !roomMode);
+    recovering = 1.5;
+    ui("trial").disabled = true;
+  }
+  ui("trial").hidden = roomMode;
+  if (!roomMode) ui("trial").onclick = loseLife;
   ui("reset").onclick = reset;
   ui("again").onclick = reset;
   ui("extras").hidden = !lab;
@@ -1383,6 +1411,7 @@ async function boot() {
         ground,
         low,
         resting,
+        lab?.station.sprintFactor,
       );
     }
 
@@ -1996,6 +2025,11 @@ async function boot() {
     ground = vy <= 0 && (ctrl.computedGrounded() || !!closeSupport);
     if (ground) {
       if (!wasGround) {
+        // One descending impact only. A full jump from the toy shelf is still safe.
+        if (roomMode && !recovering && vy < -Math.sqrt(2 * 14 * 4.5)) {
+          loseLife();
+          return;
+        }
         if (onSpring && vy < -4.15 && !low) {
           compression = 1;
           bounce = Math.min(5.1,-vy*0.59);
@@ -2038,7 +2072,12 @@ async function boot() {
     acc = Math.min(acc + seconds, 4 * dt);
     while (acc >= dt) {
       if (!room?.done()) {
+        if (recovering > 0) {
+          recovering = Math.max(0, recovering - dt);
+          if (!recovering) ui("trial").disabled = false;
+        }
         step();
+        if (acc < dt) break; // Respawn clears the accumulator.
         room?.tick(body.translation(), ground);
         lab?.tick(
           prev,

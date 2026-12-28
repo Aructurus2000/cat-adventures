@@ -569,6 +569,9 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     cancel: () => {
       action = "";
     },
+    get sprintFactor() {
+      return .9 + .1 * Math.min(1, Math.min(full,hydration)/15);
+    },
     get wetPaws() { return wet; },
     get carrying() {
       return carrying;

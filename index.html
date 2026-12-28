@@ -56,7 +56,7 @@
   <div id="tasks" hidden></div>
   <section id="ending" hidden><b>50 / 50</b><h2>Дверь открыта!</h2><p>Мышка с тобой. Три кубика на полу.</p><button id="again">Сыграть ещё</button> <a href="?lab">Полигон</a></section>
   <aside>
-    <b>CAT ADVENTURES</b>　<span id="place"></span><p><a href="?room">Комната</a> · <a href="?lab">Полигон</a></p>
+    <b>CAT ADVENTURES</b>　<span id="place"></span>　<span id="lives" style="color:#ffccaa" aria-live="polite"></span><p><a href="?room">Комната</a> · <a href="?lab">Полигон</a></p>
     <div hidden id="extras"><button id="show">Действие</button> <span id="clock"></span><p>Справа · корм, вода и полосатый мяч<br>Сзади · труба, столб и коробка<br>Лягушка у воды · бабочка у коробки<br>Мышь за лестницей · C, замри и нажми E</p></div>
     <div id="motion" style="color: #80efcf"></div>
     <details><summary style="cursor:pointer;margin:8px 0">Управление и показатели</summary>
@@ -72,6 +72,8 @@
     H — толчок · H + W — упор<br>
     На дереве W / S — вверх / вниз · Q — отпустить<br>
     Esc — отпустить мышь для смены режима
+    <p id="saveInfo" style="max-width:260px"></p>
+    <button hidden id="trial">Проверить потерю жизни</button>
     <pre id="stats">Загрузка…</pre>
     <select id="mode">
       <option>Лёгкий · 720p</option>

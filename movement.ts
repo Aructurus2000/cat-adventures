@@ -39,13 +39,14 @@ export class Motor {
     ground: boolean,
     slow = false,
     prone = false,
+    sprintFactor = 1,
   ) {
     const moving = axis || drive;
     const target = new V(-axis, 0, -drive)
       .normalize()
       .applyAxisAngle(new V(0, 1, 0), this.heading)
       .multiplyScalar(
-        prone ? (run ? 1.65 : 0.56) : slow ? 1.15 : run ? 5 : 2.5,
+        prone ? (run ? 1.65 : 0.56) : slow ? 1.15 : run ? 5 * sprintFactor : 2.5,
       );
     this.turn += clamp(axis - this.turn, dt * 12);
     if (!ground) {
