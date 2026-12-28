@@ -100,5 +100,5 @@ export function childEpisode(scene:T.Scene,world:R.World,col:R.Collider) {
     const text="Ребёнок · "+labels[state]+" · "+points+" оч."+(star.visible?(available()?" · забери звезду":""):" · ★");
     if(link.textContent!==text)link.textContent=text;
   }
-  return {reset,hear,tick,collect};
+  return {reset,hear,tick,collect,reward(){points+=5;}};
 }

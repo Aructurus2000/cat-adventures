@@ -2140,6 +2140,7 @@ async function boot() {
             !paused &&
             !document.hidden &&
             !keys.size,
+          paw>.17,
         );
         if(lab){
           const light=lab.sunshine(rain);
