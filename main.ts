@@ -1,4 +1,4 @@
-import { windLab } from "./wind";
+import { sheet, windLab } from "./wind";
 import { pool } from "./pool";
 import { instincts } from "./instincts";
 import { playground } from "./playground";
@@ -322,8 +322,9 @@ async function boot() {
     prop(-1.2, 0.16, 9.47, 0.56, 0.3, 0.4, 0.63, 0xc88746).collider(0).setFriction(0.7);
     prop(1.2, 0.16, 9.47, 0.3, 0.3, 0.3, 1.05, 0x586677);
     block(-8,0.76,9.32,1.5,1.52,0.42);
-    block(-8,1.85,7.45,2.1,0.08,0.08);
-    for (const x of [-9,-7]) block(x,0.91,7.45,0.07,1.82,0.07);
+    block(sheet.x,sheet.top+sheet.rail/2,sheet.z,sheet.width+.4,sheet.rail,.14);
+    for (const sign of [-1,1])
+      block(sheet.x+sign*(sheet.width/2+.16),sheet.top/2,sheet.z,.07,sheet.top,.07);
     prop(-8,0.13,8.55,0.22,0.22,0.22,0.135,0xffd248);
     spring = block(-3,0.09,8.86,1.8,0.18,1.52,slate);
     spring.setRestitution(0.72);
@@ -432,9 +433,13 @@ async function boot() {
     };
   }
   const drape = wind && world.createCollider(
-    R.ColliderDesc.cuboid(.79,.83,.012).setTranslation(-8.8,.98,7.45)
+    R.ColliderDesc.cuboid(sheet.width/2,sheet.height/2,.012)
+      .setTranslation(sheet.x,sheet.top-sheet.height/2,sheet.z),
+    world.createRigidBody(R.RigidBodyDesc.fixed())
   );
   if (drape) register({collider:drape,label:"Штора",mode:"climb",sideways:true});
+  const onRail = (p:T.Vector3) => drape && Math.abs(p.x-sheet.x)<sheet.width/2 &&
+    Math.abs(p.z-sheet.z)<.2 && Math.abs(p.y-sheet.top-sheet.rail-.35)<.06;
   let gripLabel = "", fabricGrace = 0;
 
   const cadence = (v: number) =>
@@ -515,7 +520,19 @@ async function boot() {
     );
     world.createCollider(R.ColliderDesc.cuboid(1, 0.1, 0.9), carrier);
     platform = new DynamicSupport(carrier, deck.position, deck.quaternion);
-    shape(scene, 0x428275, -5, 4.9, -0.7, 1.9, 1.3, 1.5, ball);
+    // Fork around the walkable centreline and join the canopy at its underside.
+    const crown=shape(scene, 0x428275, -5, 4.9, -0.7, 1.9, 1.3, 1.5, ball);
+    for (const sign of [-1,1]){
+      const base=new V(-5+sign*.61,2.42,.52);
+      const fork=new V(-5+sign*1.04,3.58,-.26);
+      const tip=crown.position.clone().add(new V(sign*.48,-.32,0));
+      for(const [a,b] of [[base,fork],[fork,tip]]){
+        const mid=a.clone().lerp(b,.5);
+        const limb=shape(scene,0x966040,mid.x,mid.y,mid.z,1,1,1,
+          new T.CylinderGeometry(.085,.125,a.distanceTo(b)+.08,8));
+        limb.quaternion.setFromUnitVectors(new V(0,1,0),b.clone().sub(a).normalize());
+      }
+    }
   }
   const branches = roomMode
     ? []
@@ -1403,6 +1420,15 @@ async function boot() {
           lower(rim, bark, hold);
         }
       }
+      if(requested && onRail(prev)){
+        const normal=new V(0,0,gaze.z>0?-1:1);
+        const end=new V(T.MathUtils.clamp(prev.x,sheet.x-.59,sheet.x+.59),
+          sheet.top-.27,sheet.z+normal.z*.42);
+        const rim=end.clone().setY(sheet.top+sheet.rail+.4);
+        const hold=contact(world,col,surfaces,end,normal.negate(),.46);
+        if(hold?.surface.collider===drape && planner.clear(prev,rim) && planner.clear(rim,end))
+          lower(rim,end,hold);
+      }
       const back = requested ? contact(world, col, surfaces, probe, gaze, 1.13) : undefined;
       if (back?.surface.mode === "climb" && back.surface.normal) {
         const c = back.surface.collider;
@@ -1480,17 +1506,27 @@ async function boot() {
       const dy = drive * dt * tuning.climb * (drive > 0 ? 1 - 0.24 * Math.min(1, wetTime / 4) : 1);
       const next = prev
         .clone()
-        .addScaledVector(normal, ((lab?.station.carrying ? .42 : .35) - grip.distance) * 0.3);
+        .addScaledVector(normal, ((surface.collider===drape ? .408 : lab?.station.carrying ? .42 : .35) - grip.distance) * 0.3);
       next.y += dy;
-      if(surface.collider===drape){
-        next.y=Math.min(next.y,1.49);
-
-      }
       if (surface.sideways && axis)
         next.addScaledVector(new V(normal.z, 0, -normal.x), axis * dt * 1.15);
-      if(surface.collider===drape) next.x=T.MathUtils.clamp(next.x,-9.41,-8.19);
+      if(surface.collider===drape){
+        const span=sheet.width/2-.2;
+        next.x=T.MathUtils.clamp(next.x,sheet.x-span,sheet.x+span);
+        next.y=Math.min(next.y,sheet.top-.26);
+        if(dy>0 && next.y>=sheet.top-.26){
+          // Clear the cap vertically before crossing onto the narrow rail.
+          const rim=next.clone().setY(sheet.top+sheet.rail+.41);
+          const end=rim.clone().setZ(sheet.z).setY(sheet.top+sheet.rail+.36);
+          if(planner.clear(prev,rim) && planner.clear(rim,end)){
+            for(const [a,b] of [[prev,rim],[rim,end]])
+              for(let i=1;i<=13;i++) route.push(a.clone().lerp(b,i/13));
+            grabbing=true;
+          }
+        }
+      }
       // Keep the lower paws on this same face until the chest clears the rim.
-      const probe = next.clone().setY(next.y - 0.19);
+      const probe = next.clone().setY(surface.collider===drape ? Math.max(sheet.top-sheet.height+.04,next.y-.19) : next.y-.19);
       const support = contact(world, col, surfaces, probe, forward, 0.52);
       const top =
         surface.collider.translation().y +
@@ -1510,7 +1546,7 @@ async function boot() {
           grabbing = true;
         }
       } else if (
-        next.y > 0.35 &&
+        !route.length && next.y > 0.35 &&
         support?.surface === surface &&
         planner.clear(prev, next) &&
         (drive || surface.sideways)
@@ -1518,7 +1554,7 @@ async function boot() {
         grip = support;
         body.setNextKinematicTranslation(next);
         world.step();
-        time += dy * 6 + axis * dt * 4;
+        time += next.distanceTo(prev)*6;
         return;
       }
       climbing = false;
@@ -1582,7 +1618,8 @@ async function boot() {
         requested = false;
         return;
       }
-      const view = guided
+      const branchStep = guided && branch>=0 && requested && intent.lengthSq()>.01;
+      const view = guided && !branchStep
         ? {
             eye: camera.position,
             pitch,
@@ -1591,7 +1628,7 @@ async function boot() {
               : undefined,
           }
         : undefined;
-      let path = planner.plan(prev, guided ? gaze : aim, false, view);
+      let path = planner.plan(prev, view ? gaze : aim, false, view);
       kind = "jump";
       const lip =
         !roomMode && !path.length
@@ -1620,7 +1657,7 @@ async function boot() {
       ring.visible = !!path.length;
       if (path.length) ring.position.copy(path[path.length - 1]).y -= 0.336;
       if (pressed && !path.length) jump = true;
-      if ((pressed || (!guided && requested)) && path.length) {
+      if ((pressed || branchStep || (!guided && requested)) && path.length) {
         power = 0;
         route = path;
         grabbing = kind === "ledge";
@@ -2181,7 +2218,7 @@ async function boot() {
     const look = new V(-Math.sin(yaw), 0, -Math.cos(yaw));
     const target = anchor
       .clone()
-      .addScaledVector(look, ui("bones").checked ? 0.04 : 0.48);
+      .addScaledVector(look, climbing || ui("bones").checked ? 0.04 : 0.48);
     if (focus.distanceTo(anchor) > 2) focus.copy(anchor);
     const oldY = focus.y;
     focus.lerp(target, blend);
@@ -2210,6 +2247,16 @@ async function boot() {
       : ray.length();
     boom = Math.min(limit, boom + blend * (limit - boom));
     camera.position.copy(anchor).addScaledVector(ray.normalize(), boom);
+    if (climbing && boom<1.6 && back.y>=0) {
+      // Lift a shortened boom above nearby rails, retaining the player's azimuth.
+      const lift=new V(0,1,0);
+      const ceiling=world.castShape(camera.position,new T.Quaternion(),lift,new R.Ball(.105),
+        1,true,undefined,undefined,col);
+      const raised=camera.position.clone();
+      raised.y+=Math.min(ceiling?.toi ?? 1,(1.6-boom)*.55);
+      if(!world.castRay(new R.Ray(anchor,raised.clone().sub(anchor)),1,true,undefined,undefined,col))
+        camera.position.copy(raised);
+    }
     if (inTube) {
       camera.position
         .copy(anchor)
@@ -2237,10 +2284,10 @@ async function boot() {
                 : "E　на метку"
             : "";
 
-    if (branch >= 0 && !route.length && !guided)
+    if (branch >= 0 && !route.length && !lab?.station.carrying)
       hint.textContent = "WASD — идти · E + направление — на ветку";
     if (climbing)
-      hint.textContent = "W/S вверх и вниз · Q отпустить · A/D + пробел отскок";
+      hint.textContent = "W/S вверх и вниз · " + (grip?.surface.sideways ? "A/D вбок · " : "") + "Q отпустить · A/D + пробел отскок";
     else if (wallNormal)
       hint.textContent = "A / D + Пробел — в сторону · Пробел — назад";
     if (
@@ -2271,6 +2318,7 @@ async function boot() {
       hint.textContent = room.hint(prev) || hint.textContent;
     if (lab && ground && !route.length)
       hint.textContent = lab.hint(prev, forward) || hint.textContent;
+    if(ground && onRail(prev)) hint.textContent="S + E · спуститься по шторе";
     if(branch===0 && !route.length && lab?.station.carrying) hint.textContent="S + E · спуститься с предметом · E отпустить";
     if (wind && !lab?.station.carrying && !climbing && !surfaceNear && prev.x < -6.5 && prev.z > 5) hint.textContent = "Поток воздуха · толкни лёгкий куб к вентилятору";
     if (board && prev.distanceTo(board.translation()) < 1.8) hint.textContent = "Тележка · толкни сбоку или запрыгни сверху";
