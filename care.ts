@@ -264,7 +264,7 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     splash = 1,
     side = 1;
   const q = new T.Quaternion(),
-    probe = new R.Ball(0.102),
+    probe = new R.Ball(0.105),
     delta = new V(),
     mouth = new V(),
     last = new V();
@@ -301,12 +301,19 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     if (!carrying) return;
     mouth.set(0, -0.055, -0.155);
     jaw.localToWorld(mouth);
-    if (!path(last, mouth) || !path(new V().copy(col.translation()), mouth)) {
-      release();
-      return;
+    // Tuck the toy towards the chest when the jaw brushes a rim.
+    const chest = new V().copy(col.translation());
+    for (const fraction of [0, .18, .34, .46]) {
+      const target = mouth.clone().lerp(chest, fraction);
+      if (target.distanceTo(chest) < .36) continue;
+      if (path(last,target) && path(chest,target)) {
+        last.copy(target);
+        ball.mesh.position.copy(last);
+        return;
+      }
     }
-    last.copy(mouth);
-    ball.mesh.position.copy(last);
+    if (last.distanceTo(chest) > .8) release();
+    else ball.mesh.position.copy(last);
   }
   function show() {
     water.visible = sips > 0;
@@ -421,7 +428,6 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     paw: number,
   ) {
     if (!stable) {
-      release();
       action = "";
     }
     if (action && select(p, f) !== action) action = "";

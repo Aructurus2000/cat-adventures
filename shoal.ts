@@ -18,6 +18,7 @@ export function shoal(scene: T.Scene) {
   const center = new T.Vector3(), away = new T.Vector3(), source = new T.Vector3();
   let time=0,think=0,noise=0;
   const edge=new T.Vector3();
+  let deep=false;
   let visitor=-1, held=-1, until=0, tap=-1, side=1, quiet=0, retry=0;
   function release() {
     if(held<0) return false;
@@ -45,6 +46,7 @@ export function shoal(scene: T.Scene) {
   function hint(){
     if(held>=0) return "F/G · играть с рыбкой   E · отпустить";
     if(ready()) return "F/G · зачерпнуть рыбку";
+    if(deep) return "Остановись и жди рыбку";
     return "Замри на мелководье у центра берега";
   }
   function reset() {
@@ -66,8 +68,9 @@ export function shoal(scene: T.Scene) {
   }
   function tick(cat:T.Vector3,dt:number,speed:number) {
     time+=dt;
-    const onBank=Math.abs(cat.x)<2.36 && cat.z>=10.22 && cat.z<=10.92 && cat.y<.34 && speed<.18;
-    edge.set(cat.x,-.15,cat.z+.62);
+    deep=cat.z>11.48 && cat.y<-.24 && cat.z<15.2 && Math.abs(cat.x)<2.5;
+    const onBank=deep ? speed<.4 : Math.abs(cat.x)<2.36 && cat.z>=10.22 && cat.z<=10.92 && cat.y<.34 && speed<.18;
+    edge.set(cat.x,deep?cat.y+.08:-.15,cat.z+.62);
     quiet=onBank ? quiet+dt : 0;
     if(held>=0 && (!onBank || time>=until)) release();
     if(!onBank) visitor=-1;
@@ -111,7 +114,7 @@ export function shoal(scene: T.Scene) {
       if(i===held){
         const arc=Math.sin(Math.PI*Math.min(1,(time-tap)/.52));
         p.lerp(edge,1-Math.exp(-15*dt));
-        p.y=-.091+.29*arc;
+        p.y=edge.y+(deep?.13*arc:.059+.29*arc);
         p.x=edge.x+side*.135*arc;
         node.rotation.z=side*arc*.83;
         tail.position.x=.055*Math.sin(time*32);
@@ -123,7 +126,7 @@ export function shoal(scene: T.Scene) {
       p.addScaledVector(v,dt);
       p.x=T.MathUtils.clamp(p.x,-2.68,2.68);
       p.z=T.MathUtils.clamp(p.z,10.84,15.68);
-      p.y=T.MathUtils.damp(p.y,i===visitor?-.15:p.z<11.55?-.18:time<alarm?-.42:-.22+.04*Math.sin(time*2+i),5,dt);
+      p.y=T.MathUtils.damp(p.y,i===visitor?edge.y:p.z<11.55?-.18:time<alarm?-.42:-.22+.04*Math.sin(time*2+i),5,dt);
       if(v.lengthSq()>.001) node.rotation.y=Math.atan2(v.x,v.z);
       tail.position.set(.045*Math.sin(time*(time<alarm?25:11)+i),0,-.19);
     });
