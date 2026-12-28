@@ -1,15 +1,16 @@
+import { healthy, restore } from "./condition";
 // Save objective identities, never Rapier handles or transient poses.
 const key = "cat-adventures.progress";
-const freshRun = () => ({ lives: 9, cubes: 0, toy: false });
+const freshRun = () => ({ lives: 9, cubes: 0, toy: false, condition: healthy() });
 const initial = () => ({
-  version: 1, run: freshRun(),
+  version: 2, run: freshRun(),
   meta: { locations: ["room"], achievements: [] as string[] }
 });
 type Save = ReturnType<typeof initial>;
 
 function valid(value: Save) {
   const run = value?.run;
-  return value?.version === 1 && Number.isInteger(run?.lives) &&
+  return (value?.version === 1 || value?.version === 2) && Number.isInteger(run?.lives) &&
     run.lives >= 1 && run.lives <= 9 && Number.isInteger(run.cubes) &&
     run.cubes >= 0 && run.cubes <= 7 && typeof run.toy === "boolean" &&
     [value.meta?.locations, value.meta?.achievements].every(list =>
@@ -24,7 +25,11 @@ export function progress(lab: boolean, test: boolean) {
       const raw = localStorage.getItem(slot);
       if (raw !== null) {
         const saved = JSON.parse(raw);
-        if (valid(saved)) data = saved;
+        if (valid(saved)) {
+          data = saved;
+          data.version = 2;
+          data.run.condition = restore(data.run.condition);
+        }
         else writable = false; // Never overwrite unknown newer formats.
       }
     } catch { writable = false; }
@@ -41,15 +46,23 @@ export function progress(lab: boolean, test: boolean) {
       (data.meta.achievements.includes("room-clear") ? " ★ Комната пройдена." : "");
     if (message) notice = window.setTimeout(() => display(), 3500);
   }
-  function save(message = "") {
+  function checkpoint() {
     if (writable) {
       try { localStorage.setItem(slot, JSON.stringify(data)); }
       catch { writable = false; }
     }
+  }
+  function save(message = "") {
+    checkpoint();
     display(message);
   }
   display();
+  let elapsed = 0;
+  if (!lab) window.addEventListener("pagehide", checkpoint);
   return {
+    autosave(dt: number) {
+      if (!lab && (elapsed += dt) >= 5) { elapsed = 0; checkpoint(); }
+    },
     get run() { return data.run; },
     objectives(cubes: number, toy: boolean) {
       if (cubes === data.run.cubes && toy === data.run.toy) return;
@@ -63,7 +76,11 @@ export function progress(lab: boolean, test: boolean) {
     lose() {
       const restart = data.run.lives === 1;
       if (restart) data.run = freshRun();
-      else data.run.lives--;
+      else {
+        data.run.lives--;
+        data.run.condition.health = 75;
+        data.run.condition.energy = 85;
+      }
       save(restart ? "Новый забег" : lab ? "Пробная потеря" : "Падение · дома");
       return restart;
     },

@@ -569,6 +569,8 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     cancel: () => {
       action = "";
     },
+    get nutrition() { return Math.min(1, Math.min(full, hydration)/35); },
+    get levels() { return "Сытость "+Math.round(full)+" · Вода "+Math.round(hydration); },
     get sprintFactor() {
       return .9 + .1 * Math.min(1, Math.min(full,hydration)/15);
     },

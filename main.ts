@@ -1,3 +1,4 @@
+import { updateCondition, describe } from "./condition";
 import { progress } from "./progress";
 import { sheet, windLab } from "./wind";
 import { pool } from "./pool";
@@ -821,7 +822,10 @@ async function boot() {
       } else if (choice >= 0) {
         habit = habits[options[choice % options.length]];
         choice = -1;
-      } else if (lab && mind && !hot && !mint && !scratch && !mind.investigating &&
+      } else if (quiet >= 30 && !mind?.investigating && !hot && !mint &&
+                 (game.run.condition.clean < 60 || (scratch && game.run.condition.claws < 65))) {
+        habit = habits[scratch && game.run.condition.claws < 65 ? 3 : 1];
+      } else if (lab && mind && game.run.condition.energy > 40 && game.run.condition.mood > 45 && !hot && !mint && !scratch && !mind.investigating &&
                  quiet>=30 && !wetTime && performance.now()>=nextRun && runSpace()) {
         habit=burst;
         mind.state.reason=burst;
@@ -1411,7 +1415,7 @@ async function boot() {
         ground,
         low,
         resting,
-        lab?.station.sprintFactor,
+        (lab?.station.sprintFactor ?? 1) * (.92 + .08*Math.min(1, game.run.condition.energy/20)),
       );
     }
 
@@ -2030,6 +2034,12 @@ async function boot() {
           loseLife();
           return;
         }
+        // Bruising cannot consume a life. Lethal landings already returned above.
+        if (!recovering && !onSpring && !wading && vy < -10) {
+          const c = game.run.condition;
+          c.health = Math.max(25, c.health - Math.min(18, (-vy-10)*10));
+          c.mood = Math.max(0, c.mood - 6);
+        }
         if (onSpring && vy < -4.15 && !low) {
           compression = 1;
           bounce = Math.min(5.1,-vy*0.59);
@@ -2059,6 +2069,20 @@ async function boot() {
     body.setNextKinematicTranslation(prev.clone().add(move));
     world.step();
     speed = Math.hypot(move.x - (ride?.x ?? 0) * dt, move.z - (ride?.z ?? 0) * dt) / dt;
+    if (!paused && !document.hidden) {
+      const moving = speed > .12 || climbing || !ground;
+      updateCondition(game.run.condition, dt, {
+        moving, running: ground && speed > 3.3 && !rolling,
+        climbing, swimming, resting: resting && !moving,
+        warm: !!lab?.warm(prev), sheltered: !!lab?.sheltered(prev),
+        rain: exposed, soaked: !!(wading || lab?.station.wetPaws),
+        washing: habit === habits[1], shaking: habit === "отряхивается",
+        scratching: habit === habits[3], nutrition: lab?.station.nutrition ?? 1,
+        pleasure: habit === mintAction || (habit === grazing && age > .85) ||
+          !!lab?.station.knead || !!lab?.station.eating || petTime > 0
+      });
+      game.autosave(dt);
+    }
     if (ground) time += dt * speed * cadence(speed);
   }
   const lines = new T.LineSegments(
@@ -2391,6 +2415,7 @@ async function boot() {
     elapsed += seconds;
     frames++;
     if (elapsed > 0.5) {
+      ui("condition").textContent = describe(game.run.condition) + (lab ? "\n"+lab.station.levels : "");
       ui("stats").textContent =
         Math.round(frames / elapsed) +
         " FPS   " +
