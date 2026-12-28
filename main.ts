@@ -1,3 +1,4 @@
+import { supplies, levels, nutrition, sprint } from "./supplies";
 import { updateCondition, describe } from "./condition";
 import { progress } from "./progress";
 import { sheet, windLab } from "./wind";
@@ -314,6 +315,15 @@ async function boot() {
   }
   let lab: ReturnType<typeof playground> | undefined;
   const game = progress(!roomMode, params.has("test"));
+  const finds = supplies(scene,game,roomMode);
+  function nearbyFind() {
+    if (!ground || low || rolling || climbing || route.length || lab?.handlingPrey || lab?.station.busy) return -1;
+    return finds.target(prev,point=>{
+      const ray=point.clone().sub(prev);
+      ray.y+=.08;
+      return !world.castRay(new R.Ray(prev,ray),1,true,undefined,undefined,col);
+    });
+  }
   const room = roomMode ? furnish(scene, block, prop, game) : null;
   if (room) {
     crate = room.crate;
@@ -950,6 +960,7 @@ async function boot() {
   function respawn(resetWorld: boolean) {
     if (resetWorld) room?.reset();
     lab?.reset();
+    finds.reset();
     rig.rub = rig.knead = rig.bite = rig.sun = rig.drink = 0;
     habit = "";
     mind?.reset();
@@ -1415,7 +1426,7 @@ async function boot() {
         ground,
         low,
         resting,
-        (lab?.station.sprintFactor ?? 1) * (.92 + .08*Math.min(1, game.run.condition.energy/20)),
+        (lab?.station.sprintFactor ?? sprint(game.run.meals)) * (.92 + .08*Math.min(1, game.run.condition.energy/20)),
       );
     }
 
@@ -1645,6 +1656,10 @@ async function boot() {
       if (requested && lab?.interact(prev, forward)) {
         requested = false;
         ring.visible = false;
+        return;
+      }
+      if (requested && finds.interact(nearbyFind(),true)) {
+        requested = false;
         return;
       }
       if (requested && room?.exit(prev)) {
@@ -2077,10 +2092,11 @@ async function boot() {
         warm: !!lab?.warm(prev), sheltered: !!lab?.sheltered(prev),
         rain: exposed, soaked: !!(wading || lab?.station.wetPaws),
         washing: habit === habits[1], shaking: habit === "отряхивается",
-        scratching: habit === habits[3], nutrition: lab?.station.nutrition ?? 1,
+        scratching: habit === habits[3], nutrition: lab?.station.nutrition ?? nutrition(game.run.meals),
         pleasure: habit === mintAction || (habit === grazing && age > .85) ||
           !!lab?.station.knead || !!lab?.station.eating || petTime > 0
       });
+      finds.tick(dt);
       game.autosave(dt);
     }
     if (ground) time += dt * speed * cadence(speed);
@@ -2199,7 +2215,7 @@ async function boot() {
       ((minting ? rollBack * 2.95 : habit === habits[2] && lab?.warm(prev) ? .82 : 0) -
         rig.sun) *
       blend;
-    rig.drink += ((lab?.station.eating || habit===grazing ? 1 : 0) - rig.drink) * blend;
+    rig.drink += ((lab?.station.eating || finds.eating || habit===grazing ? 1 : 0) - rig.drink) * blend;
     rig.knead += ((lab?.station.knead ? 1 : 0) - rig.knead) * blend;
     rig.rub += ((minting && age > 1.4 && age < 3 ? 1 : lab?.station.rub ?? 0) - rig.rub) * blend;
     rig.fabric = climbing && grip?.surface.collider===drape ? wind?.paw : undefined;
@@ -2402,6 +2418,8 @@ async function boot() {
         "До действия · " +
           Math.max(0, Math.ceil((lab.curious(prev) ? 3 : lab.warm(prev) ? 2.7 : 30) - quiet)) +
           " с";
+    const nearby = finds.note || (!habit && finds.interact(nearbyFind()));
+    if (nearby) hint.textContent=nearby;
     hint.hidden = !hint.textContent;
     lines.visible = ui("debug").checked;
     if (lines.visible) {
@@ -2415,7 +2433,7 @@ async function boot() {
     elapsed += seconds;
     frames++;
     if (elapsed > 0.5) {
-      ui("condition").textContent = describe(game.run.condition) + (lab ? "\n"+lab.station.levels : "");
+      ui("condition").textContent = describe(game.run.condition) + "\n"+(lab?.station.levels ?? levels(game.run.meals))+"\n"+finds.summary()+"\n"+finds.discoveries();
       ui("stats").textContent =
         Math.round(frames / elapsed) +
         " FPS   " +

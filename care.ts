@@ -1,3 +1,4 @@
+import { meals, digest, feed, nutrition, levels, sprint } from "./supplies";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
 const V = T.Vector3;
@@ -256,12 +257,12 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
   );
   const dent = part(0x435967, 0, -0.21, 0.46, sphere, can.mesh);
   dent.scale.set(0.24, 0.1, 0.055);
+  const diet=meals();
   let action = "",
     time = 0,
     food = 3,
     sips = 6,
-    full = 38,
-    hydration = 44,
+
     carrying = false,
     wet = false,
     splash = 1,
@@ -344,8 +345,7 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     release();
     food = 3;
     sips = 6;
-    full = 38;
-    hydration = 44;
+    Object.assign(diet, meals());
     action = "";
     time = 0;
     wet = false;
@@ -457,8 +457,7 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     }
     if (action && select(p, f) !== action) action = "";
     time += dt;
-    full = Math.max(0, full - dt * 0.07);
-    hydration = Math.max(0, hydration - dt * 0.1);
+    digest(diet,dt);
     for (const w of waves) w.z = Math.min(2, w.z + dt);
     if (++check % 4 === 0 && sips) {
       for (const { b } of props) {
@@ -510,17 +509,17 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     ) {
       if (action === "пить") {
         sips--;
-        hydration = Math.min(100, hydration + 18);
+        feed(diet,true,18);
       }
       if (action === "поесть") {
         meal = true;
         food--;
-        full = Math.min(100, full + 24);
+        feed(diet,false,24);
       }
       if (action === "съесть лакомство") {
         meal = true;
         treat.visible = false;
-        full = Math.min(100, full + 12);
+        feed(diet,false,12);
       }
       action = "";
       show();
@@ -560,8 +559,8 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     },
     need(p: T.Vector3, f: T.Vector3) {
       const name = select(p, f);
-      return (name === "пить" && hydration < 32) ||
-        (name === "поесть" && full < 32)
+      return (name === "пить" && diet.hydration < 32) ||
+        (name === "поесть" && diet.full < 32)
         ? name
         : "";
     },
@@ -569,10 +568,10 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     cancel: () => {
       action = "";
     },
-    get nutrition() { return Math.min(1, Math.min(full, hydration)/35); },
-    get levels() { return "Сытость "+Math.round(full)+" · Вода "+Math.round(hydration); },
+    get nutrition() { return nutrition(diet); },
+    get levels() { return levels(diet); },
     get sprintFactor() {
-      return .9 + .1 * Math.min(1, Math.min(full,hydration)/15);
+      return sprint(diet);
     },
     get wetPaws() { return wet; },
     get carrying() {
@@ -600,9 +599,9 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
       const needs =
         Math.hypot(p.x - 2.4, p.z - z) < 1.9
           ? "Сытость " +
-            Math.round(full) +
+            Math.round(diet.full) +
             " · Вода " +
-            Math.round(hydration) +
+            Math.round(diet.hydration) +
             " · "
           : "";
       if (choice) return needs + (action ? "… " + action : "E — " + choice);
