@@ -340,7 +340,7 @@ async function boot() {
       shape(deck,slate,x,-0.19,z,0.13,0.62,0.13,ball);
     lab = playground(scene, world, col, block, prop, props);
     // One sliding crate with an open top. Child meshes inherit the floor scale.
-    bin=prop(1.68,.055,7.45,1.8,.1,1.6,1.15,0x508486);
+    bin=prop(2.82,.055,7.87,1.8,.1,1.6,1.15,0x508486);
     bin.lockRotations(true,true);
     bin.collider(0).setFriction(.18);
     const floor=props.at(-1)!.mesh;
