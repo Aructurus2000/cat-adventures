@@ -35,7 +35,7 @@ export function windLab(scene: T.Scene, toy: R.RigidBody) {
   function lattice(geo:T.BufferGeometry, cols:number) {
     const points=Array.from({length:geo.attributes.position.count},(_,i)=>cols===1
       ? new V(2.4,1.64-i*0.12,5.6)
-      : new V(-8.8+i%7*1.6/6,1.81-Math.floor(i/7)*1.6/6,7.45));
+      : new V(-9.6+i%7*1.6/6,1.81-Math.floor(i/7)*1.6/6,7.45));
     const old=points.map(p=>p.clone()), initial=points.map(p=>p.clone());
     const end=cols===1 ? points.length-1 : points.length;
     function link(i:number,j:number) {
@@ -79,7 +79,7 @@ export function windLab(scene: T.Scene, toy: R.RigidBody) {
   return {
     // Interpolate between cloth nodes and transfer stance pressure back to the fabric.
     paw(at:T.Vector3, inward:T.Vector3, load:number) {
-      const x=T.MathUtils.clamp((at.x+8.8)*3.75,0,5.999);
+      const x=T.MathUtils.clamp((at.x+9.6)*3.75,0,5.999);
       const y=T.MathUtils.clamp((1.81-at.y)*3.75,0,5.999);
       let depth=0;
       for(let j=0;j<2;j++) for(let i=0;i<2;i++) {

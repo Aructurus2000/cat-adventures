@@ -418,7 +418,7 @@ async function boot() {
     };
   }
   const drape = wind && world.createCollider(
-    R.ColliderDesc.cuboid(.79,.83,.012).setTranslation(-8,.98,7.45)
+    R.ColliderDesc.cuboid(.79,.83,.012).setTranslation(-8.8,.98,7.45)
   );
   if (drape) register({collider:drape,label:"Штора",mode:"climb",sideways:true});
   let gripLabel = "", fabricGrace = 0;
@@ -1387,7 +1387,7 @@ async function boot() {
       }
       if (surface.sideways && axis)
         next.addScaledVector(new V(normal.z, 0, -normal.x), axis * dt * 1.15);
-      if(surface.collider===drape) next.x=T.MathUtils.clamp(next.x,-8.61,-7.39);
+      if(surface.collider===drape) next.x=T.MathUtils.clamp(next.x,-9.41,-8.19);
       // Keep the lower paws on this same face until the chest clears the rim.
       const probe = next.clone().setY(next.y - 0.19);
       const support = contact(world, col, surfaces, probe, forward, 0.52);
