@@ -303,9 +303,10 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     jaw.localToWorld(mouth);
     // Tuck the toy towards the chest when the jaw brushes a rim.
     const chest = new V().copy(col.translation());
-    for (const fraction of [0, .18, .34, .46]) {
+    for (const fraction of [0, .18, .34, .46, .63]) {
       const target = mouth.clone().lerp(chest, fraction);
-      if (target.distanceTo(chest) < .36) continue;
+      if (fraction === .63) target.y = chest.y + .33;
+      if (target.distanceTo(chest) < .33) continue;
       if (path(last,target) && path(chest,target)) {
         last.copy(target);
         ball.mesh.position.copy(last);
