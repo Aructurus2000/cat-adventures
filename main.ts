@@ -649,7 +649,35 @@ async function boot() {
     paused = document.hidden,
     roomChoice = 0,
     choice = -1;
+  const grass = new T.Group(), strokes = new T.Raycaster();
+  let grassCooldown=0, pet=0, petTime=0, startled=0;
+  if(lab){
+    grass.position.set(0,0,2.25);
+    scene.add(grass);
+    const blade=new T.ConeGeometry(.034,.29,4);
+    const green=new T.MeshStandardMaterial({color:0x6ab834});
+    for(let i=0;i<15;i++){
+      const sprout=new T.Mesh(blade,green);
+      sprout.position.set(Math.sin(i*4)*.16,.125,Math.cos(i*3)*.11);
+      sprout.rotation.z=.46*Math.sin(i*2);
+      grass.add(sprout);
+    }
+  }
+  const grazing="жуёт траву";
+  function grassNear(){
+    const p=body.translation();
+    const d=Math.hypot(p.x,p.z-2.25);
+    return lab && ground && !low && !lab.station.busy && !lab.ready &&
+      p.y<.41 && d>.23 && d<.76;
+  }
+  function comfortable(){
+    return lab && ground && !keys.size && speed<.04 && !lab.station.busy &&
+      !climbing && !rolling && !route.length && !brace && !paw && !lab.ready &&
+      !mind?.startled && (resting || habit===habits[2] || habit==="поджал лапы" ||
+      (!habit && (lab.warm(prev)||lab.sheltered(prev))));
+  }
   function interrupt() {
+    petTime=pet=0;
     mind?.stop();
     lab?.cancel();
     if (habit === habits[2] && posture(false)) resting = false;
@@ -724,7 +752,7 @@ async function boot() {
     if (
       paused ||
       document.hidden ||
-      keys.size ||
+      (keys.size && !(habit===grazing && keys.size===1 && keys.has("KeyE"))) ||
       !ground ||
       (speed > 0.035 && habit!==burst && !mind?.approaching && !mind?.retreating) ||
       branch >= 0 ||
@@ -792,6 +820,10 @@ async function boot() {
       age = 0;
     } else {
       age += seconds;
+      if(habit===grazing){
+        if(age>=2.6){grassCooldown=25;interrupt();}
+        return;
+      }
       if(habit===burst){
         if(age>=1.94 || !safeFloor()) interrupt();
         return;
@@ -841,6 +873,7 @@ async function boot() {
   function mode() {
     if (diving) return "нырок";
     if (swimming) return "плывёт";
+    if(petTime>0) return pet===1?"за ушами":"гладят спинку";
     if (wading && ground) return "мелководье";
     if (habit) return habit;
     if (spin > 0) return rolling ? "перекат" : "переворот";
@@ -905,6 +938,7 @@ async function boot() {
     air = speed = 0;
     rig.root.rotation.set(0, 0, 0);
     grip = undefined;
+    grassCooldown=pet=petTime=startled=0;
     nextRun=0;
     descending = undefined;
     wetTime = 0;
@@ -1132,7 +1166,7 @@ async function boot() {
   });
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onmousedown = (e) => {
-    if(habit===burst) interrupt();
+    if(habit===burst || petTime>0) interrupt();
     canvas.focus({ preventScroll: true });
     if (document.pointerLockElement !== canvas) {
       if (e.button === 0 && !ui("bones").checked)
@@ -1147,6 +1181,25 @@ async function boot() {
   };
   document.addEventListener("mousemove", (e) => {
     if (Math.abs(e.movementX) + Math.abs(e.movementY) < 2) return;
+    if(document.pointerLockElement!==canvas && !e.buttons && comfortable()){
+      if(e.target===canvas){
+        const rect=canvas.getBoundingClientRect();
+        strokes.setFromCamera(new T.Vector2(2*(e.clientX-rect.left)/rect.width-1,
+          1-2*(e.clientY-rect.top)/rect.height),camera);
+        const hit=strokes.intersectObject(cat,true).find(h=>h.object instanceof T.Mesh && h.object.visible);
+        if(hit){
+          const local=cat.worldToLocal(hit.point.clone());
+          if(Math.hypot(e.movementX,e.movementY)>85 && petTime>0){
+            interrupt();
+            startled=.6;
+          }else if(!startled){
+            pet=local.z<-.23?1:2;
+            petTime=.85;
+          }
+        }
+      }
+      return;
+    }
     interrupt();
     if (
       document.pointerLockElement !== canvas &&
@@ -1164,6 +1217,10 @@ async function boot() {
   function step() {
     air = ground ? 0 : air + dt;
     prev.copy(body.translation());
+    grassCooldown=Math.max(0,grassCooldown-dt);
+    startled=Math.max(0,startled-dt);
+    petTime=comfortable()?Math.max(0,petTime-dt):0;
+    if(lab) grass.scale.y=habit===grazing ? 1-.14*Math.sin(age*12)**2 : 1-.46*grassCooldown/25;
     // Damped response driven by closing velocity, independent of frame rate.
     recoilSpeed -= (185 * recoil + 17 * recoilSpeed) * dt;
     recoil = T.MathUtils.clamp(recoil + recoilSpeed * dt, -0.24, 1);
@@ -1489,6 +1546,13 @@ async function boot() {
       !jump &&
       (pressed || requested || scan-- <= 0)
     ) {
+      if(requested && grassNear() && !grassCooldown && speed<.1 && safeFloor()){
+        requested=false;
+        forward.subVectors(grass.position,prev).setY(0).normalize();
+        habit=grazing;
+        quiet=age=0;
+        return;
+      }
       if (requested && lab?.interact(prev, forward)) {
         requested = false;
         ring.visible = false;
@@ -1977,13 +2041,15 @@ async function boot() {
       const m = mind.state;
       const ease = 1 - Math.exp(-seconds * 6);
       const nap = habit === habits[2];
+      const nibble=habit===grazing && age>.85;
+      rig.pet += ((petTime>0 ? (pet===1?1:-1) : 0)-rig.pet)*ease;
       rig.sit +=
         ((habit === "сидит" ? 1 : habit === habits[1] ? 0.69 : 0) - rig.sit) *
         ease;
-      rig.loaf += ((habit === "поджал лапы" ? 1 : 0) - rig.loaf) * ease;
+      rig.loaf += ((habit === "поджал лапы" ? 1 : nap && lab?.sheltered(prev) ? .32 : 0) - rig.loaf) * ease;
       rig.sleep +=
-        ((nap ? T.MathUtils.smoothstep(age, 1, 3) : 0) - rig.sleep) * ease;
-      rig.lap += ((lab?.station.lap ?? 0) - rig.lap) * blend;
+        ((nap ? (lab?.warm(prev) ? .25 : 1)*T.MathUtils.smoothstep(age, 1, 3) : 0) - rig.sleep) * ease;
+      rig.lap += ((nibble ? .5+.5*Math.sin(age*17):lab?.station.lap ?? 0) - rig.lap) * blend;
       if (nap && age > 3) m.reason = lab?.sheltered(prev) ? "Спит в коробке" : "Спит клубочком";
       const chasing = habit === "ловит хвост";
       const shaking = habit === "отряхивается" && age < 2.2;
@@ -1991,11 +2057,11 @@ async function boot() {
       rig.shake += ((shaking ? Math.sin(age * 25) : 0) - rig.shake) * blend;
       rig.look +=
         ((resting || habit === habits[1] ? 0 : chasing ? -1 : m.look) - rig.look) * blend;
-      rig.alarm += (m.alarm - rig.alarm) * blend;
+      rig.alarm += (Math.max(m.alarm,startled) - rig.alarm) * blend;
       rig.stalk +=
         (Math.max(m.hunt, low ? 0 : (lab?.ready ?? 0)) - rig.stalk) * blend;
       rig.catchPose += ((lab?.reach ?? 0) - rig.catchPose) * blend;
-      rig.sniff += ((minting ? (age < 1.5 ? 1 : age < 3 ? 0.55 : 0) : m.sniff) - rig.sniff) * blend;
+      rig.sniff += ((habit===grazing ? 1 : minting ? (age < 1.5 ? 1 : age < 3 ? 0.55 : 0) : m.sniff) - rig.sniff) * blend;
       rig.tapSide = lab?.swat ? lab.swatSide : m.tapSide;
       rig.tap += (Math.max(m.paw, lab?.swat ?? 0) - rig.tap) * blend;
       rig.lick +=
@@ -2003,10 +2069,10 @@ async function boot() {
         blend;
     }
     rig.sun +=
-      ((minting ? rollBack * 2.95 : habit === habits[2] && age < 1.25 && lab?.warm(prev) ? 1 : 0) -
+      ((minting ? rollBack * 2.95 : habit === habits[2] && lab?.warm(prev) ? .82 : 0) -
         rig.sun) *
       blend;
-    rig.drink += ((lab?.station.eating ? 1 : 0) - rig.drink) * blend;
+    rig.drink += ((lab?.station.eating || habit===grazing ? 1 : 0) - rig.drink) * blend;
     rig.knead += ((lab?.station.knead ? 1 : 0) - rig.knead) * blend;
     rig.rub += ((minting && age > 1.4 && age < 3 ? 1 : lab?.station.rub ?? 0) - rig.rub) * blend;
     rig.fabric = climbing && grip?.surface.collider===drape ? wind?.paw : undefined;
@@ -2186,6 +2252,9 @@ async function boot() {
       hint.textContent = diving ? "Воздух "+Math.ceil(breath)+" с · Space вверх · "+pond.fish.hint()
         : swimming ? "WASD · глубже в бассейн · Ctrl нырнуть" : pond.fish.hint();
     if (habit) hint.textContent = "";
+    if(grassNear()) hint.textContent=grassCooldown?"Трава отрастает":"E · понюхать и пожевать траву";
+    if(habit===grazing) hint.textContent=age<.85?"Нюхает траву":"Жуёт траву";
+    if(comfortable()) hint.textContent=petTime?mode():document.pointerLockElement?"Esc · погладить кота":"Проведи курсором по голове или спине";
     if (lab)
       ui("clock").textContent =
         mind?.state.reason ||

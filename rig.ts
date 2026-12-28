@@ -167,7 +167,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
       controls.sit =
       controls.loaf =
       controls.sleep =
-      controls.lap =
+      controls.pet = controls.lap =
         0;
     for (const l of legs) l.supported = false;
     clock = probe = balance = roll = 0;
@@ -190,6 +190,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     sit: 0,
     loaf: 0,
     sleep: 0,
+    pet: 0,
     lap: 0,
     look: 0,
     alarm: 0,
@@ -303,7 +304,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           root.rotation.z
         : -root.rotation.z) * damp;
     const arch = clamp(
-      0.14 * controls.recoil + 0.31 * controls.alarm +
+      Math.max(0,-controls.pet)*.20 + 0.14 * controls.recoil + 0.31 * controls.alarm +
         0.11 * sleep +
         controls.stretch * 0.19 +
         crouch * 2.2 +
@@ -354,7 +355,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
             blink * blink,
             controls.knead * Math.max(0, Math.sin(clock * 4)) ** 6,
           );
-      eye.scale.y *= 1 - 0.97 * sleep - 0.4 * loaf;
+      eye.scale.y *= Math.max(.03, 1 - Math.max(.97*sleep,.68*Math.abs(controls.pet)) - .4*loaf);
       eye.rotation.y +=
         (controls.look * 0.42 + controls.turn * 0.015 - eye.rotation.y) * damp;
       const ear = ears[i];
@@ -363,7 +364,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           (i ? 1 : -1) * controls.alarm * 0.52 -
           ear.rotation.y) *
         damp;
-      ear.rotation.x += ((grip ? 0.22 : -crouch * 3) - ear.rotation.x) * damp;
+      ear.rotation.x += ((grip ? 0.22 : -crouch * 3 + Math.max(0,controls.pet)*.37*Math.sin(clock*13)) - ear.rotation.x) * damp;
       ear.rotation.z +=
         ((i ? -0.2 : 0.2) + controls.turn * 0.16 - ear.rotation.z) * damp;
     });
@@ -425,7 +426,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
           0.12 * Math.sin(clock * 3 + i));
       w.rotation.z = sign * (((i % 3) - 1) * 0.21 + 0.09 * controls.scratch);
     });
-    head.rotation.z = controls.rub * (0.34 + 0.18 * Math.sin(clock * 5));
+    head.rotation.z = Math.max(0,controls.pet)*.33 + controls.rub * (0.34 + 0.18 * Math.sin(clock * 5));
     head.rotation.y -=
       controls.rub * (0.44 + 0.13 * Math.cos(clock * 5)) * damp;
     neck.rotation.x += controls.rub * 0.12 * Math.sin(clock * 5);
