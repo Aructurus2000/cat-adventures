@@ -210,6 +210,26 @@ export function playground(
     a.copy(b);
     return true;
   }
+  let listenAt = 0, startledUntil = 0, mouseAlert = 0;
+  const sound = new T.Vector3();
+  function listen(p: T.Vector3, radius: number) {
+    if (radius > 0) {
+      sound.copy(p);
+      startledUntil = t + .28;
+    }
+    if (t < listenAt) return;
+    listenAt = t + .1;
+    // Cover blocks sight and muffles footsteps. A nearby paw is still audible.
+    const heard = (a: T.Vector3) => t < startledUntil &&
+      a.distanceTo(sound) < (radius || 2.85) * (open(a,sound) ? 1 : .44);
+    if (!held && heard(mouse.position) && t > mouseAlert + .5) {
+      mouseAlert = t + .7;
+      freeze = mouseAlert + .31;
+    }
+    if (caught !== 1 && !hop && heard(frog.position)) wait = Math.min(wait,.09);
+    if (caught !== 2 && !flight && (heard(fly.position) ||
+        (!hidden && fly.position.distanceTo(p)<1.05 && open(fly.position,p)))) rest=0;
+  }
   function wildlife(p: T.Vector3, dt: number) {
     const a = frog.position;
     wait -= dt;
@@ -225,7 +245,7 @@ export function playground(
       } else if (a.y > 0.112) {
         moveSmall(a, next.copy(a).setY(Math.max(0.112, a.y - dt * 2)));
       } else if (wait <= 0) {
-        const danger = !hidden && a.distanceTo(p) < 1.42 && open(a, p);
+        const danger = (t < startledUntil && a.distanceTo(sound)<3.3) || (!hidden && a.distanceTo(p) < 1.42 && open(a, p));
         const theta = danger ? Math.atan2(a.x - p.x, a.z - p.z) : t * 2;
         hopFrom.copy(a);
         hopTo.set(
@@ -288,8 +308,8 @@ export function playground(
       freeze = t + 0.95;
       shelter = 0;
     }
-    if (caught === 1) wait = 0;
-    if (caught === 2) rest = 0.05;
+    if (caught === 1) { hop = 0; wait = 0; }
+    if (caught === 2) { flight = 0; rest = 0.05; }
     if (caught >= 0) cooldown = t + 0.32;
     autoAt = Infinity;
     swatAt = -10;
@@ -421,12 +441,12 @@ export function playground(
       return;
     }
     mouse.scale.setScalar(1);
-    const flee = a.distanceTo(p) < (hidden ? 0.48 : 2.4) && open(a, p);
+    const flee = t < mouseAlert || (a.distanceTo(p) < (hidden ? 0.48 : 2.4) && open(a, p));
     if (shelter > t) {
       mouse.rotation.y += dt * 2;
       return;
     }
-    if (t >= runUntil && t < freeze && (!flee || t < runUntil + 0.57)) {
+    if (t >= mouseAlert && t >= runUntil && t < freeze && (!flee || t < runUntil + 0.57 || (mouseAlert > 0 && t < mouseAlert + .31))) {
       mouse.rotation.y += dt * Math.sin(t * 6);
       return;
     }
@@ -533,6 +553,7 @@ export function playground(
   }
   function reset() {
     mintReady = 0;
+    listenAt = startledUntil = mouseAlert = 0;
     station.reset();
     release();
     cooldown = runUntil = pinUntil = beat = 0;
@@ -557,11 +578,13 @@ export function playground(
     p: T.Vector3,
     dt: number,
     still: boolean,
+    noise: number,
     f: T.Vector3,
     idle: boolean,
   ) {
     t += dt;
     hidden = still;
+    listen(p,noise);
     playTick(p, f, dt, idle);
     chase(p, dt);
     wildlife(p, dt);

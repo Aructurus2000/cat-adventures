@@ -1,8 +1,10 @@
+import { shoal } from "./shoal";
 import * as T from "three";
 import type R from "@dimforge/rapier3d-compat";
 
 // The bank drops 1.2 units over the first three metres.
 export function pool(scene: T.Scene) {
+  const fish = shoal(scene);
   const water = new T.PlaneGeometry(6, 6, 42, 42);
   water.rotateX(-Math.PI / 2);
   const surface = new T.Mesh(water, new T.MeshPhongMaterial({
@@ -16,9 +18,11 @@ export function pool(scene: T.Scene) {
   const immersed = new Set<number>();
   let cursor = 0, next = 0, inside = false;
   function pulse(x: number, z: number, strength: number) {
+    fish.splash(x,z);
     waves[cursor++ % waves.length].set(x,z-13,0,strength);
   }
   function reset() {
+    fish.reset();
     immersed.clear();
     waves.forEach(w => w.z = 2);
     next = cursor = 0;
@@ -33,6 +37,7 @@ export function pool(scene: T.Scene) {
       next = 0.25;
     }
     inside = wet;
+    fish.tick(p,dt);
     for (const {b} of props) {
       if (!b.isEnabled() || !b.isDynamic()) continue;
       const q = b.translation();

@@ -1847,6 +1847,7 @@ async function boot() {
           prev,
           dt,
           low && ground && speed < 0.1,
+          paw > .17 || land > .12 ? 3.3 : ground && speed > 3 && !low ? 2.85 : 0,
           forward,
           ground &&
             !route.length &&
