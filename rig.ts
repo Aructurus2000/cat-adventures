@@ -213,6 +213,7 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
     tapSide: 1,
     side: 1,
     brace: 0,
+    swim: 0,
     chase: 0,
     shake: 0,
     recoil: 0,
@@ -672,6 +673,11 @@ export function createRig(cat: T.Group, world: R.World, col: R.Collider) {
         (front ? 0.115 : -0.094) * (loaf + sleep) +
         (!front ? -0.093 : 0.01) * sit;
       y += 0.032 * loaf;
+      if (controls.swim) {
+        const stroke = clock * 8 + (front ? 0 : Math.PI) + (l.side > 0 ? Math.PI : 0);
+        y += controls.swim * (-0.23 + 0.064*Math.cos(stroke) - y);
+        z += controls.swim * (0.13*Math.sin(stroke) - z);
+      }
       // Solve in the sagittal plane, keeping elbows caudal and knees cranial.
       const toe = (front ? 0.04 : 0.53) + controls.recoil * (front ? 0.22 : -0.18);
       const dy = y + c * Math.cos(toe),

@@ -3,7 +3,7 @@ import R from "@dimforge/rapier3d-compat";
 const V = T.Vector3;
 const materials = {
   rubber: { mass: 0.095, friction: 0.52, bounce: 0.78, dent: Infinity },
-  wood: { mass: 0.25, friction: 0.82, bounce: 0.06, dent: Infinity },
+  wood: { mass: 0.25, friction: 0.82, bounce: 0.06, dent: 2.8 },
   tin: { mass: 0.17, friction: 0.28, bounce: 0.22, dent: 2.1 },
 };
 type Spawn = (
@@ -212,8 +212,9 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     new T.TorusGeometry(0.485, 0.043, 6, 24),
     ball.mesh,
   ).rotation.x = Math.PI / 2;
-  for (let i = 0; i < 4; i++)
-    toy(
+  let squash = 0;
+  const boards = Array.from({length: 4}, (_, i) => {
+    const board = toy(
       "wood",
       6.1,
       0.295,
@@ -223,6 +224,11 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
       0.113,
       i % 2 ? 0xca7637 : 0xe1ab66,
     );
+    const chip = part(0x613a20, 0.16, 0.26, 0.51, new T.BoxGeometry(), board.mesh);
+    chip.scale.set(0.5, 0.04, 0.04);
+    chip.rotation.z = 0.42;
+    return { ...board, chip };
+  });
   const can = toy(
     "tin",
     6.1,
@@ -320,6 +326,9 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     wet = false;
     splash = 1;
     treat.visible = true;
+    squash = 0;
+    ball.mesh.scale.setScalar(0.22);
+    boards.forEach(board => board.chip.visible = false);
     dent.visible = false;
     can.mesh.scale.set(0.31, 0.46, 0.31);
     for (const w of waves) w.w = 0;
@@ -485,6 +494,12 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
       action = "";
       show();
     }
+    for (const {b, chip} of boards)
+      if (!chip.visible && !b.isSleeping() && impact(b) > materials.wood.dent)
+        chip.visible = true;
+    squash = Math.max(0, squash - dt * 1.6);
+    if (!carrying && !ball.b.isSleeping() && impact(ball.b) > 1.8) squash = 0.18;
+    ball.mesh.scale.set(0.22*(1+squash/2),0.22*(1-squash),0.22*(1+squash/2));
     pad.scale.y =
       action === "помять подушку" ? 0.07 + 0.02 * Math.cos(time * 16) : 0.092;
     if (
