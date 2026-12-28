@@ -587,10 +587,10 @@ export function playground(
       0.11,
       0.09,
       0.13,
-      new T.TetrahedronGeometry(0.66),
+      new T.TetrahedronGeometry(1.05),
     ),
   );
-  let life = 0;
+  let life = 0, fallSpeed = 0;
   const origin = new V();
   function impact(b: R.RigidBody) {
     let peak = 0;
@@ -622,6 +622,7 @@ export function playground(
     t = turn = life = 0;
     mouse.position.set(0, 0.116, -6.5);
     mouse.scale.setScalar(1);
+    fallSpeed = 0;
     cup.setEnabled(true);
     ceramic.visible = true;
     card.scale.copy(original);
@@ -644,12 +645,15 @@ export function playground(
     playTick(p, f, dt, idle);
     chase(p, dt);
     wildlife(p, dt);
-    if (ceramic.visible && !cup.isSleeping() && impact(cup) > 2.08) {
+    const descent = ceramic.visible ? -cup.linvel().y : 0;
+    const contact = ceramic.visible && !cup.isSleeping() ? impact(cup) : 0;
+    if (contact > 1.75 || (fallSpeed > 1.65 && descent < fallSpeed-.4)) {
       origin.copy(cup.translation());
       cup.setEnabled(false);
       ceramic.visible = false;
-      life = 3;
+      life = 9;
     }
+    fallSpeed = descent;
     if (!crease.visible && !carton.isSleeping() && impact(carton) > 1.9) {
       crease.visible = true;
       card.scale.set(0.45, 0.34, 0.43);
@@ -659,7 +663,7 @@ export function playground(
       life = Math.max(0, life - dt);
       bits.forEach((m, i) => {
         m.visible = life > 0;
-        const u = Math.min(0.63, 3 - life),
+        const u = Math.min(0.63, 9 - life),
           a = (i * Math.PI) / 3;
         m.position.set(
           origin.x + u * Math.cos(a),
@@ -685,6 +689,7 @@ export function playground(
     interact,
     station,
     impact,
+    shards: () => bits.filter(m=>m.visible).length,
     mouse: mouse.position,
     mouseHeld: () => held,
     catchMouse(p: T.Vector3) {

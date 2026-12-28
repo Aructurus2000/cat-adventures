@@ -108,6 +108,7 @@ async function boot() {
     );
   }
   const pond = roomMode ? null : pool(scene);
+  let diving=false, breath=7;
   let swimming = false, wading = false;
   let wind: ReturnType<typeof windLab> | undefined;
   let board: R.RigidBody | undefined, spring: R.Collider | undefined;
@@ -812,6 +813,7 @@ async function boot() {
     }
   }
   function mode() {
+    if (diving) return "нырок";
     if (swimming) return "плывёт";
     if (wading && ground) return "мелководье";
     if (habit) return habit;
@@ -868,6 +870,7 @@ async function boot() {
     wind?.reset();
     bounce = compression = 0;
     pond?.reset();
+    diving=false; breath=7;
     swimming = wading = false;
     rig.swim = 0;
     rig.chase = rig.shake = 0;
@@ -937,6 +940,11 @@ async function boot() {
     if (code === "KeyR") reset();
     if (room?.done()) return;
     if (rolling) return;
+    if(swimming && (code.startsWith("Control") || code==="Space")){
+      diving=code!=="Space" && breath>1 && prev.z>11.45;
+      charge=-1;
+      return;
+    }
     if (pond && code==="KeyE" && pond.fish.release()) return;
     if (pond && (code==="KeyF" || code==="KeyG") && !paw && !route.length &&
         charge<0 && pond.fish.scoop(code==="KeyF"?-1:1)) {
@@ -1076,6 +1084,7 @@ async function boot() {
     keys.clear();
     tap = false;
     sideRoll = 0;
+    diving=false;
     jump = hit = action = requested = braceTap = false;
     charge = -1;
     brace = blocked = 0;
@@ -1140,6 +1149,11 @@ async function boot() {
     }
     wading = pond?.tick(prev,speed,vy,paw,dt,props) ?? false;
     swimming = wading && prev.z > 10.92;
+    if (!swimming || prev.z<11.42 || paused || document.hidden) diving=false;
+    if (diving) {
+      breath=Math.max(0,breath-dt);
+      if(!breath) diving=false;
+    } else if(!swimming || prev.y>-.1) breath=Math.min(7,breath+dt*2);
     wetTime = wading || exposed || lab?.station.wetPaws ? 8 : Math.max(0, wetTime - dt);
     let onBoard = false;
     let ride = platform?.step(world, col, prev, ground, dt);
@@ -1645,7 +1659,7 @@ async function boot() {
     braceTap = false;
     if (swimming) {
       // Critically damped heave. The bank takes over through normal KCC contacts.
-      vy += (58 * (0.035 - prev.y) - 14 * vy) * dt;
+      vy += (58 * ((diving ? Math.max(-.64,.34-.4*(prev.z-10)) : .035) - prev.y) - 14 * vy) * dt;
       vy = Math.max(-1.65, vy);
       motor.velocity.lerp(intent.clone().multiplyScalar(1.65), 1 - Math.exp(-9*dt));
       dir.copy(motor.velocity).clampLength(0,1.85);
@@ -2112,7 +2126,8 @@ async function boot() {
     if (board && prev.distanceTo(board.translation()) < 1.8) hint.textContent = "Тележка · толкни сбоку или запрыгни сверху";
     if (spring && Math.hypot(prev.x+3,prev.z-8.86)<1.5) hint.textContent = "Прыгни на розовую подушку";
     if (pond && prev.z > 8 && Math.abs(prev.x) < 3)
-      hint.textContent = swimming ? "WASD · к песчаному склону для выхода" : pond.fish.hint();
+      hint.textContent = diving ? "Воздух "+Math.ceil(breath)+" с · Space вверх · "+pond.fish.hint()
+        : swimming ? "WASD · глубже в бассейн · Ctrl нырнуть" : pond.fish.hint();
     if (habit) hint.textContent = "";
     if (lab)
       ui("clock").textContent =
@@ -2164,6 +2179,7 @@ async function boot() {
     Object.assign(window, {
       lab: {
         rig,
+        shards: lab?.shards,
         idle,
         choose: (n: number) => {
           interrupt();
