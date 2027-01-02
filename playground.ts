@@ -512,6 +512,12 @@ export function playground(
     return true;
   }
   function interact(p: T.Vector3, f: T.Vector3) {
+    if(station.heldBall){
+      const deliver=social.prompt(station.heldBall);
+      const released=station.interact(p,f);
+      if(deliver && released) social.accept();
+      return released;
+    }
     return hunt(p, f) || station.interact(p, f);
   }
   function pounce(p: T.Vector3, f: T.Vector3, v: T.Vector3, dt: number) {
@@ -706,6 +712,7 @@ export function playground(
     social.tick(p,dt,noise,still && (near(p,8.4,7.5,.59) || (Math.abs(p.x+5)<.5 && Math.abs(p.z-6.9)<1.5)),swipe,idle || still);
     t += dt;
     hidden = still;
+    social.prompt(station.heldBall);
     listen(p,noise);
     for(const bird of birds) bird.flyBird(p,dt,t<startledUntil);
     playTick(p, f, dt, idle);
