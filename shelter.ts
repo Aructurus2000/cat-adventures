@@ -4,7 +4,7 @@ import R from "@dimforge/rapier3d-compat";
 export function shelter(scene:T.Scene, world:R.World, kitten:{
   pos:T.Vector3; reset():void;
   pose(target:T.Vector3,dt:number,speed:number,alert:boolean,friendly:boolean):void;
-}, reward:()=>void){
+}, reward:()=>boolean){
   const x=8.6,z=-7.35,V=T.Vector3, q=new T.Quaternion();
   const cube=new T.BoxGeometry();
   function part(a:number,b:number,c:number,w:number,h:number,d:number,color:number,solid=false){
@@ -22,9 +22,7 @@ export function shelter(scene:T.Scene, world:R.World, kitten:{
   const gate=world.createCollider(R.ColliderDesc.cuboid(1,.75,.05).setTranslation(x,.75,z));
   const opening=new R.Cuboid(.99,.72,.26), center=new V(x,.75,z);
   const exit=new V(x-.53,0,z+.95);
-  const key="cat-adventures.lab.rescue.v1"+(new URLSearchParams(location.search).has("test")?".test":"");
-  let known=false;
-  try {known=localStorage.getItem(key)==="yes"} catch {}
+  let first=false;
   type State="locked"|"leaving"|"open"|"closing"|"inside"|"release"|"free"|"out";
   let state:State="locked", lift=0;
   function setGate(h:number){
@@ -55,13 +53,10 @@ export function shelter(scene:T.Scene, world:R.World, kitten:{
       if(state==="release" && lift===1.5)state="free";
     }
     const walking=state==="leaving" && lift>1 && kitten.pos.distanceTo(p)>.55;
-    kitten.pose(walking?exit:p,dt,walking?1.32:0,state==="locked",known);
+    kitten.pose(walking?exit:p,dt,walking?1.32:0,state==="locked",state!=="locked");
     if(state==="leaving" && kitten.pos.z>z+.65){
       state="open";
-      if(!known){
-        known=true;reward();
-        try{localStorage.setItem(key,"yes")}catch{}
-      }
+      first=reward();
     }
     if(state==="open" && inside)state="closing";
     if(state==="closing"){
@@ -83,7 +78,7 @@ export function shelter(scene:T.Scene, world:R.World, kitten:{
     switch(state){
       case "locked":return outside(p)?"E · поднять решётку":"Помоги коту · подойди к жёлтой ручке";
       case "leaving":return "Освободи проход слева";
-      case "open":return "Кот спасён · репутация +1 · внутри дверь захлопнется";
+      case "open":return "Кот спасён"+(first?" · репутация +1":"")+" · внутри дверь захлопнется";
       case "closing":case "inside":return "F / G · ударь по жёлтой кнопке на дальней стене";
       case "release":case "free":return "Решётка открыта · выходи";
       case "out":return "Ты выбрался!";

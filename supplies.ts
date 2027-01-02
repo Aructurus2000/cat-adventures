@@ -185,7 +185,13 @@ export function supplies(scene:T.Scene,cat:T.Group,game:ReturnType<typeof progre
   }
   sync();
   bell.visible=false;
-  return {target,interact,summary,useItem,reset(){play=cooldown=snack=ttl=0;bell.visible=false;sync();},
+  function share(use=false){
+    const p=game.run.pack, i=p.bag.indexOf(3);
+    if(i<0 || snack || play)return false;
+    if(use){p.bag.splice(i,1);p.eaten=true;ttl=0;sync();}
+    return true;
+  }
+  return {target,interact,summary,useItem,share,reset(){play=cooldown=snack=ttl=0;bell.visible=false;sync();},
     tick(dt:number,still:boolean){
       play=still?Math.max(0,play-dt):0;
       cooldown=Math.max(0,cooldown-dt);

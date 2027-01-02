@@ -707,10 +707,10 @@ export function playground(
     noise: number,
     f: T.Vector3,
     idle: boolean,
-    swipe=false,
+    swipe=false,rain=false,
   ) {
     social.rescue.tick(p,dt,f,swipe);
-    social.tick(p,dt,noise,still && (near(p,8.4,7.5,.59) || (Math.abs(p.x+5)<.5 && Math.abs(p.z-6.9)<1.5)),swipe,idle || still);
+    social.tick(p,dt,noise,still && (near(p,8.4,7.5,.59) || (Math.abs(p.x+5)<.5 && Math.abs(p.z-6.9)<1.5)),swipe,idle || still,rain);
     t += dt;
     hidden = still;
     social.prompt(station.heldBall);
@@ -769,6 +769,7 @@ export function playground(
     child,
     sheltered: (p: R.Vector) => near(p, 8.4, 7.5, 0.59),
     interact,
+    offer:social.offer,
     station,
     impact,
     shards: () => bits.filter(m=>m.visible).length,

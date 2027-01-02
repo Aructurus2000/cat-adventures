@@ -53,21 +53,36 @@ export function neighbors(scene:T.Scene, world:R.World, col:R.Collider, reward:(
       trunk.scale.y=alert?.205:.16;
       tail.rotation.x=friendly?-.1:alert?-1.35:-.6;
       tail.rotation.z=Math.sin(clock*(alert?10:3))*(alert?.35:.12);
-      head.position.y=.46+(friendly?.028*Math.sin(clock*8):alert?.035:0);
+      head.position.y=group.position===cat.pos && eating ? .31+.046*Math.sin(clock*12) : .46+(friendly?.028*Math.sin(clock*8):alert?.035:0);
     }
     return {pos,home,sees,pose,reset(){pos.copy(home);scan=phase=0;visible=false;}};
   }
   const dog=animal(true,-7,2), cat=animal(false,-3,0);
-  const rescue=shelter(scene,world,animal(false,8.07,-8.36),reward);
+  // Keep the original ball and rescue keys so existing rewards survive updates.
+  const events=["rescue","returned-ball","meal","friend","escape"] as const;
+  type EventId=typeof events[number];
+  const suffix=new URLSearchParams(location.search).has("test")?".test":"";
+  const key=(id:EventId)=>"cat-adventures.lab."+id+".v1"+suffix;
+  const done=new Set<EventId>();
+  let saved=true, eating=0;
+  try {for(const id of events)if(localStorage.getItem(key(id))==="yes")done.add(id)}
+  catch {saved=false}
+  function award(id:EventId){
+    if(done.has(id))return false;
+    done.add(id);reward();
+    try {localStorage.setItem(key(id),"yes")}catch{saved=false}
+    return true;
+  }
+  const rescue=shelter(scene,world,animal(false,8.07,-8.36),()=>award("rescue"));
   const border=new T.Mesh(new T.RingGeometry(2.14,2.19,48),new T.MeshBasicMaterial({color:0xffb347}));
   border.position.copy(dog.home).y=.02;border.rotation.x=-Math.PI/2;scene.add(border);
   const status=document.getElementById("neighbors")!;
   let clock=0,warning=0,chase=0,rest=0,fear=0,quiet=0,friend=false,escaped=false,teased=false;
   function reset(){
     rescue.reset();dog.reset();cat.reset();clock=warning=chase=rest=fear=quiet=0;
-    friend=delivered;escaped=teased=false;
+    eating=0;friend=done.has("returned-ball") || done.has("meal") || done.has("friend");escaped=done.has("escape");teased=false;
   }
-  function tick(p:T.Vector3,dt:number,noise:number,hidden:boolean,swipe:boolean,idle:boolean){
+  function tick(p:T.Vector3,dt:number,noise:number,hidden:boolean,swipe:boolean,idle:boolean,rain:boolean){
     clock+=dt;
     const range=p.distanceTo(dog.home),d=p.distanceTo(dog.pos);
     const seen=range<3.65 && !hidden && p.y<1.35 && dog.sees(p,dt);
@@ -76,13 +91,13 @@ export function neighbors(scene:T.Scene, world:R.World, col:R.Collider, reward:(
     if(chase>0){
       chase-=dt;
       if(!seen || chase<=0){
-        if(teased && !escaped && (range>=3.65 || hidden)){reward();escaped=true;}
+        if(teased && !escaped && (range>=3.65 || hidden)){award("escape");escaped=true;}
         rest=4;chase=warning=0;teased=false;
       }
     } else if(seen && !rest){
       if(swipe && d<2.7)teased=true;
       warning+=dt;
-      if(warning>.65 && (range<2.15 || teased || (noise>0 && d<noise)))chase=4;
+      if(warning>(rain?1.1:.65) && (range<2.15 || teased || (noise>0 && d<noise)))chase=rain?2.5:4;
     } else {warning=0;teased=false;}
     if(chase>0){
       dog.pose(p,dt,d>.92?2.65:0,true);
@@ -96,29 +111,37 @@ export function neighbors(scene:T.Scene, world:R.World, col:R.Collider, reward:(
     if(close && (noise>dist || swipe || (dist<.54 && !friend)) && !fear)fear=2.3;
     if(!close || fear || noise || !idle)quiet=0;
     else quiet+=dt;
-    if(fear){
+    eating=Math.max(0,eating-dt);
+    if(fear)eating=0;
+    if(eating){
+      cat.pose(p,dt,0,false,true);
+      message="Кот ест · спасибо за перекус";
+    } else if(fear){
       const away=cat.pos.clone().sub(p).setY(0).normalize().add(cat.pos);
       cat.pose(fear>1.75?p:away,dt,fear>1.75?0:1.45,true);
       message=fear>1.75?"Кот шипит":"Кот отходит";
     } else if(close){
       const sniff=quiet>.6 && dist<1.05;
       cat.pose(p,dt,quiet>.6 && dist>.93?.83:0,false,sniff);
-      if(sniff && quiet>3 && !friend){friend=true;reward();}
+      if(sniff && quiet>3 && !friend){friend=true;award("friend");}
       message=friend?"Кот узнал тебя":sniff?"Кот обнюхивает":"Кот присматривается · замри";
-    } else cat.pose(cat.home,dt,.7,false);
+    } else cat.pose(cat.home,dt,rain?1.25:.7,false);
     const text=message || "Слева · пёс у дерева, кот у стены";
     if(status.textContent!==text)status.textContent=text;
   }
-  // A single persistent reward in the isolated playground profile.
-  const key="cat-adventures.lab.returned-ball.v1"+(new URLSearchParams(location.search).has("test")?".test":"");
-  let delivered=false, saved=true;
-  try { delivered=localStorage.getItem(key)==="yes"; } catch { saved=false; }
+  function offer(p:T.Vector3,use=false){
+    if(done.has("meal") || fear || p.y>.65 || p.distanceTo(cat.pos)>1.36 || !clearMouth(p))return false;
+    if(use){eating=2;friend=true;award("meal");}
+    return true;
+  }
   const task=document.getElementById("delivery")!;
   function prompt(mouth:T.Vector3|null){
+    const delivered=done.has("returned-ball");
     const ready=!delivered && !!mouth && !fear && mouth.distanceTo(cat.pos)<1 &&
       clearMouth(mouth);
-    const label=delivered ? "Мяч возвращён · репутация +1"+(saved?"":" (до выхода)") :
-      ready?"E · отдать коту мяч":mouth?"Поднеси мяч к коту у стены":"Коту нужен полосатый мяч у мисок · E";
+    const goal=eating?"Кот ест":ready?"E · отдать коту мяч":mouth && !delivered?"Поднеси мяч к коту":
+      !done.has("meal")?"Серый кот голоден · перекус в ящике у старта":delivered?"Кот сыт · мяч возвращён":"Коту нужен полосатый мяч у мисок";
+    const label=goal+" · репутация "+(done.size-Number(done.has("escape")))+(saved?"":" (до выхода)");
     if(task.textContent!==label)task.textContent=label;
     return ready;
   }
@@ -127,11 +150,9 @@ export function neighbors(scene:T.Scene, world:R.World, col:R.Collider, reward:(
     return dir.lengthSq()<.001 || !world.castRay(new R.Ray(m,dir),1,true,undefined,undefined,col);
   }
   function accept(){
-    delivered=friend=true;
-    reward();
-    try { localStorage.setItem(key,"yes"); } catch { saved=false; }
+    friend=true;award("returned-ball");
     prompt(null);
   }
   reset();
-  return {reset,tick,prompt,accept,rescue};
+  return {reset,tick,prompt,accept,rescue,offer};
 }

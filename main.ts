@@ -1664,6 +1664,9 @@ async function boot() {
         quiet=age=0;
         return;
       }
+      if(requested && lab && !lab.station.busy && lab.offer(prev) && finds.share(true)){
+        lab.offer(prev,true);requested=false;ring.visible=false;return;
+      }
       if (requested && lab?.interact(prev, forward)) {
         requested = false;
         ring.visible = false;
@@ -2144,7 +2147,7 @@ async function boot() {
             !paused &&
             !document.hidden &&
             !keys.size,
-          paw>.17,
+          paw>.17,rain,
         );
         if(lab){
           const light=lab.sunshine(rain);
@@ -2410,7 +2413,7 @@ async function boot() {
     if (room && !route.length && ground && !low && !brace)
       hint.textContent = room.hint(prev) || hint.textContent;
     if (lab && ground && !route.length)
-      hint.textContent = lab.hint(prev, forward) || hint.textContent;
+      hint.textContent = !lab.station.busy && finds.share() && lab.offer(prev) ? "E · поделиться перекусом" : lab.hint(prev, forward) || hint.textContent;
     if(ground && onRail(prev)) hint.textContent="S + E · спуститься по шторе";
     if(branch===0 && !route.length && lab?.station.carrying) hint.textContent="S + E · спуститься с предметом · E отпустить";
     if (wind && !lab?.station.carrying && !climbing && !surfaceNear && prev.x < -6.5 && prev.z > 5) hint.textContent = "Поток воздуха · толкни лёгкий куб к вентилятору";
