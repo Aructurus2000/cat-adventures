@@ -1,3 +1,4 @@
+import {shelter} from "./shelter";
 import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
 
@@ -57,12 +58,13 @@ export function neighbors(scene:T.Scene, world:R.World, col:R.Collider, reward:(
     return {pos,home,sees,pose,reset(){pos.copy(home);scan=phase=0;visible=false;}};
   }
   const dog=animal(true,-7,2), cat=animal(false,-3,0);
+  const rescue=shelter(scene,world,animal(false,8.07,-8.36),reward);
   const border=new T.Mesh(new T.RingGeometry(2.14,2.19,48),new T.MeshBasicMaterial({color:0xffb347}));
   border.position.copy(dog.home).y=.02;border.rotation.x=-Math.PI/2;scene.add(border);
   const status=document.getElementById("neighbors")!;
   let clock=0,warning=0,chase=0,rest=0,fear=0,quiet=0,friend=false,escaped=false,teased=false;
   function reset(){
-    dog.reset();cat.reset();clock=warning=chase=rest=fear=quiet=0;
+    rescue.reset();dog.reset();cat.reset();clock=warning=chase=rest=fear=quiet=0;
     friend=delivered;escaped=teased=false;
   }
   function tick(p:T.Vector3,dt:number,noise:number,hidden:boolean,swipe:boolean,idle:boolean){
@@ -131,5 +133,5 @@ export function neighbors(scene:T.Scene, world:R.World, col:R.Collider, reward:(
     prompt(null);
   }
   reset();
-  return {reset,tick,prompt,accept};
+  return {reset,tick,prompt,accept,rescue};
 }

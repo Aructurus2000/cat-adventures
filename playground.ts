@@ -518,7 +518,7 @@ export function playground(
       if(deliver && released) social.accept();
       return released;
     }
-    return hunt(p, f) || station.interact(p, f);
+    return (!station.carrying && social.rescue.interact(p)) || hunt(p, f) || station.interact(p, f);
   }
   function pounce(p: T.Vector3, f: T.Vector3, v: T.Vector3, dt: number) {
     if (aimed < 0) return;
@@ -709,6 +709,7 @@ export function playground(
     idle: boolean,
     swipe=false,
   ) {
+    social.rescue.tick(p,dt,f,swipe);
     social.tick(p,dt,noise,still && (near(p,8.4,7.5,.59) || (Math.abs(p.x+5)<.5 && Math.abs(p.z-6.9)<1.5)),swipe,idle || still);
     t += dt;
     hidden = still;
@@ -810,6 +811,8 @@ export function playground(
       wind = 0;
     },
     hint(p: T.Vector3, f: T.Vector3) {
+      const rescueHint=social.rescue.hint(p);
+      if(rescueHint && !station.carrying)return rescueHint;
       if (station.carrying) return station.hint(p, f);
       if (caught >= 0)
         return names[caught] + " · F/G лапы · H придержать · E отпустить";
