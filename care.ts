@@ -552,6 +552,7 @@ gl_FragColor=vec4(vec3(.27,.57,.72)+vec3(.42*glint+.17*wave+.22*light),.62+.23*g
     reset,
     follow,
     ball: ball.b,
+    get heldBall(){return carrying && item.b===ball.b ? last : null;},
     takeMeal() {
       const done = meal;
       meal = false;

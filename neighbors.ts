@@ -63,9 +63,8 @@ export function neighbors(scene:T.Scene, world:R.World, col:R.Collider, reward:(
   let clock=0,warning=0,chase=0,rest=0,fear=0,quiet=0,friend=false,escaped=false,teased=false;
   function reset(){
     dog.reset();cat.reset();clock=warning=chase=rest=fear=quiet=0;
-    friend=escaped=teased=false;
+    friend=delivered;escaped=teased=false;
   }
-  reset();
   function tick(p:T.Vector3,dt:number,noise:number,hidden:boolean,swipe:boolean,idle:boolean){
     clock+=dt;
     const range=p.distanceTo(dog.home),d=p.distanceTo(dog.pos);
@@ -108,5 +107,29 @@ export function neighbors(scene:T.Scene, world:R.World, col:R.Collider, reward:(
     const text=message || "Слева · пёс у дерева, кот у стены";
     if(status.textContent!==text)status.textContent=text;
   }
-  return {reset,tick};
+  // A single persistent reward in the isolated playground profile.
+  const key="cat-adventures.lab.returned-ball.v1"+(new URLSearchParams(location.search).has("test")?".test":"");
+  let delivered=false, saved=true;
+  try { delivered=localStorage.getItem(key)==="yes"; } catch { saved=false; }
+  const task=document.getElementById("delivery")!;
+  function prompt(mouth:T.Vector3|null){
+    const ready=!delivered && !!mouth && !fear && mouth.distanceTo(cat.pos)<1 &&
+      clearMouth(mouth);
+    const label=delivered ? "Мяч возвращён · репутация +1"+(saved?"":" (до выхода)") :
+      ready?"E · отдать коту мяч":mouth?"Поднеси мяч к коту у стены":"Коту нужен полосатый мяч у мисок · E";
+    if(task.textContent!==label)task.textContent=label;
+    return ready;
+  }
+  function clearMouth(m:T.Vector3){
+    const dir=cat.pos.clone().setY(.28).sub(m);
+    return dir.lengthSq()<.001 || !world.castRay(new R.Ray(m,dir),1,true,undefined,undefined,col);
+  }
+  function accept(){
+    delivered=friend=true;
+    reward();
+    try { localStorage.setItem(key,"yes"); } catch { saved=false; }
+    prompt(null);
+  }
+  reset();
+  return {reset,tick,prompt,accept};
 }

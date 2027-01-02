@@ -1,3 +1,4 @@
+import { cleaner } from "./cleaner";
 import { feed, supplies, levels, nutrition, sprint } from "./supplies";
 import { updateCondition, describe } from "./condition";
 import { progress } from "./progress";
@@ -314,6 +315,7 @@ async function boot() {
     return b;
   }
   let lab: ReturnType<typeof playground> | undefined;
+  const vacuum=roomMode?null:cleaner(scene,world,col);
   const game = progress(!roomMode, params.has("test"));
   block(-2.55,.08,4.9,.56,.16,.36,0x663821);
   const finds = supplies(scene,cat,game,roomMode);
@@ -1000,6 +1002,7 @@ async function boot() {
     wetTime = 0;
     recoil = recoilSpeed = rig.recoil = 0;
     platform?.reset();
+    vacuum?.reset();
     rig.gripHandle = null;
     approach = slope = 0;
     releaseLock = false;
@@ -1323,7 +1326,8 @@ async function boot() {
     } else if(!swimming || prev.y>-.1) breath=Math.min(7,breath+dt*2);
     wetTime = wading || exposed || lab?.station.wetPaws ? 8 : Math.max(0, wetTime - dt);
     let onBoard = false;
-    let ride = platform?.step(world, col, prev, ground, dt);
+    const robotRide=vacuum?.step(prev,ground,dt);
+    let ride = platform?.step(world, col, prev, ground, dt) ?? robotRide;
     if (board && ground && Math.abs(prev.z-9.15)<0.55 &&
         world.castRay(new R.Ray(prev,new V(0,-1,0)),0.38,true,undefined,undefined,col)
           ?.collider.parent()?.handle === board.handle) {
